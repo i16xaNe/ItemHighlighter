@@ -49,8 +49,13 @@ void Highlighter::OnEnable(bool) {
             auto saved = json::parse(in).get<Settings>();
             saved.validate();
             for (auto& profile : saved.profiles)
-                for (auto& rule : profile.rules)
+                for (auto& rule : profile.rules) {
                     catalog.migrateVariants(rule);
+                    if (auto it = catalog.categories.find(rule.category); it != catalog.categories.end())
+                        for (auto& cond : rule.conditions)
+                            if (clampTierMinimum(catalog.modifiersFor(rule, it->second), cond))
+                                dirty = true;
+                }
             settings = std::move(saved);
         }
     } catch (const std::exception&) {

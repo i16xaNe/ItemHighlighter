@@ -25,9 +25,48 @@ inline bool fits(const ModType::Range& range, const Roll& roll) {
             return false;
     return true;
 }
-inline float displayRollValue(const ModType& type, const Roll& roll, int component) {
-    float value = roll.values.at(component + type.valueOffset), divisor = type.divisors.at(component);
+inline float displayStatValue(const ModType& type, float value, int component) {
+    float divisor = type.divisors.at(component);
     return divisor == 1 ? value : std::round(value / divisor * 100.f) / 100.f;
+}
+inline float displayRollValue(const ModType& type, const Roll& roll, int component) {
+    return displayStatValue(type, roll.values.at(component + type.valueOffset), component);
+}
+inline std::optional<float> tierRollFloor(const Category& category, const Condition& condition) {
+    if (condition.tier <= 0 || condition.component < 0)
+        return {};
+    std::optional<float> floor;
+    auto include = [&](const std::string& id) {
+        auto it = category.mods.find(id);
+        if (it == category.mods.end() || condition.component >= it->second.values)
+            return;
+        const auto& mod = it->second;
+        size_t index = condition.component + mod.valueOffset;
+        for (const auto& range : mod.ranges) {
+            if (range.tier != condition.tier || index >= range.limits.size())
+                continue;
+            const auto& [a, b] = range.limits[index];
+            float low = std::min(displayStatValue(mod, a, condition.component),
+                                 displayStatValue(mod, b, condition.component));
+            if (!floor || low < *floor)
+                floor = low;
+        }
+    };
+    if (auto family = category.alternatives.find(condition.mod); family != category.alternatives.end())
+        for (const auto& id : family->second)
+            include(id);
+    else
+        include(condition.mod);
+    return floor;
+}
+inline bool clampTierMinimum(const Category& category, Condition& condition) {
+    if (!condition.useMin)
+        return false;
+    auto floor = tierRollFloor(category, condition);
+    if (!floor || condition.minimum >= *floor)
+        return false;
+    condition.minimum = *floor;
+    return true;
 }
 inline bool matchesPassiveHash(float value, int hash) {
     return value == hash || (hash >= 32768 && value == hash - 65536);

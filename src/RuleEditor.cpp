@@ -108,6 +108,8 @@ std::string typeIcon(const std::string& category) {
 void pruneModifiers(Rule& r, const Category& category) {
     auto before = r.conditions.size();
     std::erase_if(r.conditions, [&](const auto& cond) { return !category.mods.contains(cond.mod); });
+    for (auto& cond : r.conditions)
+        clampTierMinimum(category, cond);
     std::erase_if(r.criteria, [&](Criterion& key) {
         if (!key.group())
             return !category.mods.contains(key.mod);
@@ -1032,6 +1034,10 @@ void Highlighter::modifierGroup(Rule& r, const Category& category, int side) {
             if (!inGroup(cond))
                 continue;
             auto def = category.mods.find(cond.mod);
+            auto rollChanged = [&] {
+                clampTierMinimum(category, cond);
+                changed();
+            };
             ImGui::PushID(i);
             ImGui::TableNextColumn();
             if (ImGui::Checkbox("##enabledMod", &cond.enabled))
@@ -1073,7 +1079,7 @@ void Highlighter::modifierGroup(Rule& r, const Category& category, int side) {
                     for (int t : def->second.tiers) {
                         if (ImGui::Selectable(("T" + std::to_string(t)).c_str(), t == cond.tier)) {
                             cond.tier = t;
-                            changed();
+                            rollChanged();
                         }
                     }
                 ImGui::EndCombo();
@@ -1082,19 +1088,22 @@ void Highlighter::modifierGroup(Rule& r, const Category& category, int side) {
                 ImGui::TableNextColumn();
             if (showMinimum && (def == category.mods.end() || def->second.values > 0)) {
                 if (ImGui::Checkbox("##minimumOn", &cond.useMin))
-                    changed();
+                    rollChanged();
                 PluginUi::Tip(tr("Set a minimum roll", "Задать минимальное значение"));
                 if (cond.useMin) {
                     ImGui::SameLine();
                     ImGui::SetNextItemWidth(-1);
                     if (ImGui::InputFloat("##value", &cond.minimum, 0, 0, "%.2f"))
-                        changed();
+                        rollChanged();
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+                        if (auto floor = tierRollFloor(category, cond))
+                            ImGui::SetTooltip(tr("T%d starts at %.7g", "Минимум для T%d: %.7g"), cond.tier, *floor);
                     if (def != category.mods.end() && def->second.values > 1) {
                         ImGui::SetNextItemWidth(-1);
                         if (PluginUi::Combo(
                                 "##component", cond.component,
                                 {tr("First value", "Первое значение"), tr("Second value", "Второе значение")}))
-                            changed();
+                            rollChanged();
                     }
                 }
             }
