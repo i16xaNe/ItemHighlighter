@@ -10,6 +10,7 @@ namespace items {
 using json = nlohmann::json;
 inline constexpr char anyType[] = "Any";
 enum class ModRole { Required, Additional, Dangerous };
+enum class Corruption { Any, Corrupted, Uncorrupted };
 struct Condition {
     std::string mod;
     int tier = 0;
@@ -52,6 +53,7 @@ struct Rule {
     bool enabled = true;
     std::vector<Condition> conditions;
     int maxLevel = 100, rarity = -1;
+    Corruption corruption = Corruption::Any;
     static constexpr int itemLevelCap = 100;
     static constexpr int skillLevelCap = 20;
     static constexpr char anyGrantedSkill[] = "*";
@@ -90,7 +92,8 @@ struct Rule {
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE(Rule, category, bases, level, minRequired, minAdditional,
                                                   enabled, conditions, maxLevel, rarity, minItemLevel, minFreePrefixes,
                                                   minFreeSuffixes, color, additionalColor, markBest, criteria, minDangerous,
-                                                  dangerColor, name, uniqueItem, grantedSkill, minGrantedSkillLevel)
+                                                  dangerColor, name, uniqueItem, grantedSkill, minGrantedSkillLevel,
+                                                  corruption)
     friend void from_json(const json& j, Rule& rule) {
         Rule r;
         r.name = j.value("name", std::string{});
@@ -114,6 +117,10 @@ struct Rule {
             r.minRequired = std::clamp(j.value("needed", 1), 1, static_cast<int>(r.conditions.size()));
         r.minAdditional = j.value("minAdditional", r.minAdditional);
         r.rarity = j.value("rarity", r.rarity);
+        const int corruption = j.value("corruption", 0);
+        if (corruption == static_cast<int>(Corruption::Corrupted) ||
+            corruption == static_cast<int>(Corruption::Uncorrupted))
+            r.corruption = static_cast<Corruption>(corruption);
         if (r.rarity == 3)
             r.uniqueItem = j.value("uniqueItem", std::string{});
         r.minFreePrefixes = j.value("minFreePrefixes", 0);

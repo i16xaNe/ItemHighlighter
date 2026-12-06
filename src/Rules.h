@@ -474,10 +474,12 @@ inline std::optional<int> matchColor(const Rule& rule, const Category& category,
 inline bool usesCharacterLevel(const Rule& rule) {
     return rule.enabled && rule.usesLevelFilters() && (rule.level > 1 || rule.maxLevel < 100);
 }
-inline bool candidate(const Rule& rule, const std::string& category, const std::string& base, int level) {
+inline bool candidate(const Rule& rule, const std::string& category, const std::string& base, int level,
+                      bool corrupted) {
     return rule.enabled && (!usesCharacterLevel(rule) || (level >= rule.level && level <= rule.maxLevel)) &&
            (rule.category == anyType || rule.category == category) &&
-           (rule.bases.empty() || rule.bases.contains(base));
+           (rule.bases.empty() || rule.bases.contains(base)) &&
+           (rule.corruption == Corruption::Any || (rule.corruption == Corruption::Corrupted) == corrupted);
 }
 
 }

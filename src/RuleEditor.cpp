@@ -846,6 +846,7 @@ void Highlighter::conditions(Rule& r) {
     PluginUi::LabelColumn col(
         {tr("Item type", "Тип предмета"), tr("Base types", "Базы предмета"), tr("Unique item", "Уникальный предмет"),
          tr("Character level", "Уровень персонажа"), tr("Item level from", "Уровень предмета от"), tr("Item rarity", "Редкость предмета"),
+         tr("Corrupted item", "Предмет осквернён"),
          tr("Granted skill", "Даруемое умение"), tr("Granted skill level from", "Уровень умения от"),
          tr("Minimum required", "Минимум обязательных"), tr("Minimum additional", "Минимум дополнительных"),
          r.category == "Waystones" ? tr("Minimum dangerous", "Минимум опасных") : "",
@@ -937,6 +938,12 @@ void Highlighter::conditions(Rule& r) {
                 pruneModifiers(r, catalog.modifiersFor(r, c));
                 changed();
             }
+        }
+        col.Row(tr("Corrupted item", "Предмет осквернён"));
+        int corruption = static_cast<int>(r.corruption);
+        if (PluginUi::Combo("##corruption", corruption, {tr("Any", "Любой"), tr("Yes", "Да"), tr("No", "Нет")})) {
+            r.corruption = static_cast<Corruption>(corruption);
+            changed();
         }
         col.Row(tr("Granted skill", "Даруемое умение"));
         const bool skillsSupported = ctx()->Inventory.HasGrantedSkills();
@@ -1272,6 +1279,9 @@ void Highlighter::preview() {
     ImGui::EndGroup();
     if (unique && !unique->description[ru].empty())
         ImGui::TextWrapped("%s", unique->description[ru].c_str());
+    if (r.corruption != Corruption::Any)
+        ImGui::TextUnformatted(r.corruption == Corruption::Corrupted ? tr("Corrupted", "Осквернён")
+                                                                    : tr("Uncorrupted", "Не осквернён"));
     if (!r.grantedSkill.empty()) {
         auto skill = skillName(r.grantedSkill);
         if (r.minGrantedSkillLevel)

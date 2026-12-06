@@ -226,7 +226,7 @@ class Scanner {
                 const bool checkDanger = pass < dangerCount;
                 const size_t ri = checkDanger ? dangerRules[pass] : pass - dangerCount;
                 const auto& r = p.rules[ri];
-                if (!candidate(r, *v.key, v.path, level))
+                if (!candidate(r, *v.key, v.path, level, item.IsCorrupted))
                     continue;
                 const bool needsSkills = !checkDanger && !r.grantedSkill.empty();
                 if (needsSkills) {
