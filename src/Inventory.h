@@ -138,18 +138,21 @@ inline ShopRead readShop(const PluginSDK::Context& ctx, uint64_t area) {
     return {std::move(stock)};
 }
 
+inline std::optional<bool> itemCorruption(const PluginSDK::InventoryItem& item, const PluginSDK::ItemMods& mods) {
+    if (mods.Valid)
+        return mods.IsCorrupted;
+    return item.IsCorrupted ? std::optional<bool>{true} : std::nullopt;
+}
+
 inline ItemDetails readDetails(const PluginSDK::Context& ctx, const PluginSDK::InventoryItem& item) {
     auto mods = ctx.Inventory.ReadItemMods(item.Address);
     ItemDetails result;
-    if (!mods.Valid) {
-        if (item.IsCorrupted)
-            result.corrupted = true;
+    result.corrupted = itemCorruption(item, mods);
+    if (!mods.Valid)
         return result;
-    }
     result.rarity = mods.Rarity;
     result.itemLevel = mods.ItemLevel;
     result.identified = item.IsIdentified || mods.IsIdentified;
-    result.corrupted = mods.IsCorrupted;
     if (result.rarity == 3)
         result.uniqueName = item.UniqueName.empty() ? ctx.Inventory.ReadItemUniqueName(item.Address) : item.UniqueName;
     result.rolls.reserve(mods.ExplicitMods.size() + mods.ImplicitMods.size() + mods.EnchantMods.size() +
