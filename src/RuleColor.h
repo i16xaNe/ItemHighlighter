@@ -7,6 +7,9 @@
 #include <cstdio>
 
 namespace items {
+inline int highlightAlpha(int transparency) {
+    return ((100 - transparency) * 255 + 50) / 100;
+}
 inline ImU32 rgba(int rgb, int alpha) {
     return IM_COL32((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, alpha);
 }

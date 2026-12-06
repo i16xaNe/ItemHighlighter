@@ -112,13 +112,15 @@ void Highlighter::DrawUI() {
     last = std::move(next);
     auto* dl = ctx()->Game.IsMenuVisible() ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
     auto origin = ImGui::GetMainViewport()->Pos;
+    const int fillAlpha = highlightAlpha(settings.fillTransparency);
+    const int borderAlpha = highlightAlpha(settings.borderTransparency);
     for (auto& box : last->boxes) {
         auto& b = box.rect;
         int color = box.color;
         ImVec2 a(origin.x + b.x + 1, origin.y + b.y + 1),
             end(origin.x + b.x + b.w - 1, origin.y + b.y + b.h - 1);
-        dl->AddRectFilled(a, end, rgba(color, 28));
-        dl->AddRect(a, end, rgba(color, 250), 2.f, 2.4f);
+        dl->AddRectFilled(a, end, rgba(color, fillAlpha));
+        dl->AddRect(a, end, rgba(color, borderAlpha), 2.f, 2.4f);
         if (box.best) {
             float radius = std::min({ImGui::GetFontSize() * .7f, b.w * .22f, b.h * .22f});
             drawStar(dl, {end.x - radius - 2, a.y + radius + 2}, radius);

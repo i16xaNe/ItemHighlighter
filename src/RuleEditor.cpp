@@ -1275,6 +1275,19 @@ void Highlighter::display() {
     }
     PluginUi::EndCard();
     ImGui::Spacing();
+    PluginUi::BeginCard("transparencyCard");
+    PluginUi::Heading(ICON_FA_EYE, tr("Highlight transparency", "Прозрачность подсветки"));
+    const char* fillLabel = tr("Fill", "Заливка");
+    const char* borderLabel = tr("Border", "Рамка");
+    PluginUi::LabelColumn col({fillLabel, borderLabel});
+    const char* tip = tr("0% is fully opaque. 100% is invisible.",
+                         "0% — полностью непрозрачно. 100% — полностью прозрачно.");
+    if (PluginUi::SliderIntRow(col, fillLabel, "##fillTransparency", &settings.fillTransparency, 0, 100, "%d%%", tip))
+        dirty = true;
+    if (PluginUi::SliderIntRow(col, borderLabel, "##borderTransparency", &settings.borderTransparency, 0, 100, "%d%%", tip))
+        dirty = true;
+    PluginUi::EndCard();
+    ImGui::Spacing();
     PluginUi::BeginCard("languageCard");
     PluginUi::Heading(ICON_FA_SLIDERS, tr("Menu language", "Язык меню"));
     ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x, 15.f * ImGui::GetFontSize()));

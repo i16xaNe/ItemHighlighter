@@ -128,7 +128,9 @@ struct Profile {
 struct Settings {
     int version = 2, active = 0, language = 0;
     std::vector<Profile> profiles;
-    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Settings, version, active, language, profiles)
+    int fillTransparency = 89, borderTransparency = 2;
+    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Settings, version, active, language, profiles,
+                                                fillTransparency, borderTransparency)
     static Settings example(bool ru) {
         Rule boots;
         boots.category = "Boots";
@@ -145,6 +147,8 @@ struct Settings {
         version = 2;
         active = std::clamp(active, 0, static_cast<int>(profiles.size()) - 1);
         language = std::clamp(language, 0, 2);
+        fillTransparency = std::clamp(fillTransparency, 0, 100);
+        borderTransparency = std::clamp(borderTransparency, 0, 100);
         for (auto& p : profiles)
             for (auto& r : p.rules) {
                 r.level = std::clamp(r.level, 1, 100);
