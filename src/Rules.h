@@ -71,7 +71,7 @@ inline bool accepts(const Category& category, const ModType& type, const Conditi
     auto tierFits = [&](int tier) {
         if (matchedTier)
             *matchedTier = tier;
-        return !c.tier || c.tier == tier;
+        return !c.tier || (tier > 0 && tier <= c.tier);
     };
     if (auto id = type.byId.find(roll.id); id != type.byId.end())
         return tierFits(id->second);

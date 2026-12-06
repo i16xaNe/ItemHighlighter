@@ -982,8 +982,10 @@ void Highlighter::modifierGroup(Rule& r, const Category& category, int side) {
                     : side == 3 ? tr("Unique modifiers", "Уникальные модификаторы")
                     : tr("Unavailable mods", "Недоступные моды"),
         side == implicitGroup ? tr("The Vaal Orb marks corruption implicits.", "Сфера ваал отмечает осквернённые имплиситы.") :
-        tr("Each enabled mod counts once towards its role when its tier and value match.",
-           "Каждый включённый мод учитывается один раз в своей роли, если совпали тир и значение."));
+        side == 3 ? tr("Each enabled mod counts once towards its role when its value matches.",
+                       "Каждый включённый мод учитывается один раз в своей роли, если подходит значение.") :
+        tr("The selected tier or better counts. T3 includes T1, T2 and T3. The minimum value also applies.",
+           "Подходит выбранный тир или лучше. При T3 засчитываются T1, T2 и T3. Минимальное значение тоже учитывается."));
     auto inGroup = [&](const Condition& cond) {
         auto def = category.mods.find(cond.mod);
         return (def == category.mods.end() ? 0 : def->second.generation) == side;
@@ -1003,7 +1005,9 @@ void Highlighter::modifierGroup(Rule& r, const Category& category, int side) {
     if (r.category == "Waystones")
         roleWidth = std::max(roleWidth, ImGui::CalcTextSize(roles[2]).x);
     roleWidth += button + 2 * style.FramePadding.x;
-    const float tierWidth = ImGui::CalcTextSize(tr("Any", "Любой")).x + button + 2 * style.FramePadding.x;
+    const char* tierLabel = tr("Min. tier", "Мин. тир");
+    const float tierWidth = std::max(ImGui::CalcTextSize(tierLabel).x,
+                                     ImGui::CalcTextSize(tr("Any", "Любой")).x + button + 2 * style.FramePadding.x);
     const char* minimumLabel = tr("Minimum value", "Минимальное значение");
     const float minimumWidth = std::max(8.f * em, ImGui::CalcTextSize(minimumLabel).x);
     const int columns = 3 + int(showTier) + int(showMinimum);
@@ -1017,7 +1021,7 @@ void Highlighter::modifierGroup(Rule& r, const Category& category, int side) {
         if (!compact)
             ImGui::TableSetupColumn(tr("Role", "Роль"), ImGuiTableColumnFlags_WidthFixed, roleWidth);
         if (showTier)
-            ImGui::TableSetupColumn(tr("Tier", "Тир"), ImGuiTableColumnFlags_WidthFixed, tierWidth);
+            ImGui::TableSetupColumn(tierLabel, ImGuiTableColumnFlags_WidthFixed, tierWidth);
         if (showMinimum)
             ImGui::TableSetupColumn(minimumLabel, compact ? ImGuiTableColumnFlags_WidthStretch : ImGuiTableColumnFlags_WidthFixed,
                                     compact ? 1.f : minimumWidth);
@@ -1226,7 +1230,7 @@ void Highlighter::preview() {
                 if (!cond.enabled)
                     line += tr(" · off", " · выключен");
                 if (cond.tier)
-                    line += " · T" + std::to_string(cond.tier);
+                    line += " · T" + std::to_string(cond.tier) + tr(" or better", " или лучше");
                 if (cond.useMin) {
                     char value[48];
                     std::snprintf(value, sizeof(value), "%.7g", static_cast<double>(cond.minimum));
