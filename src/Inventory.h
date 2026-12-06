@@ -60,6 +60,7 @@ inline std::optional<Box> itemBox(const PluginSDK::Inventory& inv, const PluginS
 struct ItemDetails {
     int rarity = -1;
     bool identified = false;
+    std::optional<bool> corrupted;
     std::vector<Roll> rolls;
     int itemLevel = 0;
     std::string uniqueName;
@@ -140,11 +141,15 @@ inline ShopRead readShop(const PluginSDK::Context& ctx, uint64_t area) {
 inline ItemDetails readDetails(const PluginSDK::Context& ctx, const PluginSDK::InventoryItem& item) {
     auto mods = ctx.Inventory.ReadItemMods(item.Address);
     ItemDetails result;
-    if (!mods.Valid)
+    if (!mods.Valid) {
+        if (item.IsCorrupted)
+            result.corrupted = true;
         return result;
+    }
     result.rarity = mods.Rarity;
     result.itemLevel = mods.ItemLevel;
     result.identified = item.IsIdentified || mods.IsIdentified;
+    result.corrupted = mods.IsCorrupted;
     if (result.rarity == 3)
         result.uniqueName = item.UniqueName.empty() ? ctx.Inventory.ReadItemUniqueName(item.Address) : item.UniqueName;
     result.rolls.reserve(mods.ExplicitMods.size() + mods.ImplicitMods.size() + mods.EnchantMods.size() +

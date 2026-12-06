@@ -58,7 +58,7 @@ class Scanner {
     std::shared_ptr<const Frame> frame;
     struct Cached {
         std::string path;
-        bool identified;
+        bool identified, snapshotCorrupted;
         int revision;
         ItemDetails details;
         Clock::time_point readAt;
@@ -226,7 +226,7 @@ class Scanner {
                 const bool checkDanger = pass < dangerCount;
                 const size_t ri = checkDanger ? dangerRules[pass] : pass - dangerCount;
                 const auto& r = p.rules[ri];
-                if (!candidate(r, *v.key, v.path, level, item.IsCorrupted))
+                if (!candidate(r, *v.key, v.path, level))
                     continue;
                 const bool needsSkills = !checkDanger && !r.grantedSkill.empty();
                 if (needsSkills) {
@@ -251,6 +251,7 @@ class Scanner {
                 const ItemDetails* details = nullptr;
                 const int minItemLevel = r.usesLevelFilters() ? r.minItemLevel : 0;
                 const bool needsDetails = checkDanger || minItemLevel > 0 || r.rarity >= 0 ||
+                                          r.corruption != Corruption::Any ||
                                           (!r.isUnique() && (r.minFreePrefixes || r.minFreeSuffixes)) ||
                                           (!r.conditions.empty() && (r.minRequired || r.minAdditional ||
                                                                      (r.markBest && !r.criteria.empty())));
@@ -262,12 +263,13 @@ class Scanner {
                     auto pos = cache.find(item.Address);
                     bool current = pos != cache.end() && pos->second.path == item.Path &&
                                    pos->second.identified == item.IsIdentified &&
+                                   pos->second.snapshotCorrupted == item.IsCorrupted &&
                                    pos->second.revision == v.revision;
                     if (!current || now - pos->second.readAt >= std::chrono::seconds(2)) {
                         if (reads < 24) {
                             pos = cache
                                       .insert_or_assign(item.Address,
-                                                        Cached{item.Path, item.IsIdentified, v.revision,
+                                                        Cached{item.Path, item.IsIdentified, item.IsCorrupted, v.revision,
                                                                readDetails(*ctx, item), now})
                                       .first;
                             ++reads;
@@ -280,6 +282,8 @@ class Scanner {
                     }
                     details = &pos->second.details;
                 }
+                if (!matchesCorruption(r.corruption, details ? details->corrupted : std::nullopt))
+                    continue;
                 auto unique = catalog->selectedUnique(r);
                 if (!r.uniqueItem.empty() && (!unique || !details || details->rarity != 3 ||
                                               !unique->matches(v.path, details->uniqueName)))
