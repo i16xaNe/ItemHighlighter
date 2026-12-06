@@ -13,6 +13,7 @@ struct Choice {
     std::string icon;
     const Catalog::UniqueItem* unique = nullptr;
     const ModifierSection* section = nullptr;
+    int sprite = -1;
 };
 const ModifierSection* modifierSection(const ModType& mod);
 void drawStar(ImDrawList* dl, ImVec2 center, float radius);
@@ -65,6 +66,8 @@ class Highlighter final : public PluginSDK::Plugin {
     std::string typeName(const std::string& key) const;
     std::string baseName(const Category& category, const std::string& path) const;
     std::string baseSummary(const Category& category, const Rule& r) const;
+    std::string skillName(const std::string& id) const;
+    std::vector<Choice> skillChoices(const Rule& rule, const Category& category) const;
     std::vector<Choice> baseChoices(const Category& c, const Rule& r) const;
     void chooseBases(Rule& r, const Category& c);
     bool select(const char* id, const std::string& preview, std::string& key,

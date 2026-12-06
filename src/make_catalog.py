@@ -399,6 +399,39 @@ def add_item_implicits(categories, items, mods, resources, icons):
         category["pools"] = [{"bases": paths, "mods": keys} for keys, paths in regrouped.items()]
 
 
+def add_granted_skills(result, items, en, ru):
+    def skill_id(path):
+        return path.rsplit("/", 1)[-1].lower()
+
+    skills = result["grantedSkills"] = {}
+    for path, item in sorted(items.items()):
+        if not re.match(r"^Metadata/Items/Gems?/SkillGem", path, re.I):
+            continue
+        id_ = skill_id(path)
+        if id_.startswith(("skillgemunknown", "skillgemplayerdefault")):
+            continue
+        if item.get("release_state") != "released" or item["item_class"] not in (
+                "Active Skill Gem", "Meta Skill Gem", "Spirit Gem"):
+            continue
+        name = en.get(path, item["name"])
+        localized = ru.get(path, name)
+        if any(text.startswith("[DNT-") for text in (item["name"], name, localized)):
+            continue
+        name = name.removeprefix("[DNT] ")
+        if name and name not in ("UNUSED", "Removed Skill") and not name.startswith("Playtest "):
+            skills[id_] = [name, localized.removeprefix("[DNT] ")]
+
+    sprites = read(Path(__file__).with_name("skill_icons.json"))
+    result["skillSprites"] = {id_: index for id_, index in sprites.items() if id_ in skills}
+
+    by_base = result["skillsByBase"] = {}
+    for category in result["categories"].values():
+        for path in category["bases"]:
+            grants = {skill_id(skill) for skill in items.get(path, {}).get("skills_granted", []) or []}
+            if known := sorted(grants & skills.keys()):
+                by_base[path] = known
+
+
 def generate(resources, base_items, mod_export):
     folder = resources / "mod_categories"
     waystone_icons = {path.stem for path in Path(__file__).with_name("icons").glob("Map*.png")}
@@ -511,6 +544,7 @@ def generate(resources, base_items, mod_export):
         if defence:
             detail.append(defence)
     add_item_implicits(result["categories"], items, mods, resources, equipment_icons)
+    add_granted_skills(result, items, en, ru)
     result["uniqueItems"] = read(Path(__file__).with_name("unique_items.json"))
     return result
 

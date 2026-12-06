@@ -4,20 +4,25 @@
 #include <tuple>
 
 namespace items {
-inline constexpr int npcShopId = 10003;
+inline constexpr int npcShopId = PSDK_INVENTORY_ID_NPC_SHOP;
 struct Box {
     float x, y, w, h;
 };
 enum Scope { Bag, Stash, Shop, Other };
-inline Scope scopeOf(int id, std::string name, bool stashOpen, bool externalGrid) {
-    for (char& ch : name)
+inline void lowerAscii(std::string& value) {
+    for (char& ch : value)
         if (ch >= 'A' && ch <= 'Z')
             ch += 'a' - 'A';
+}
+inline Scope scopeOf(int id, std::string name, bool stashOpen, bool externalGrid) {
+    lowerAscii(name);
+    if (PluginSDK::IsMerchantTabInventoryId(id) || name == "merchanttab")
+        return Other;
     if (id == npcShopId || id == 10001 || name.starts_with("ritual"))
         return Shop;
     if (id == 1 || name == "maininventory1")
         return Bag;
-    if (id == 10002 || name.find("stash") != name.npos)
+    if (PluginSDK::IsGuildStashInventoryId(id) || name.find("stash") != name.npos)
         return Stash;
     if (!externalGrid || (id >= 2 && id <= 13) || id == 15 || id == 16 || id == 80 || id == 81 ||
         (id >= 84 && id <= 89) || id == 102 || name.starts_with("trade"))
@@ -60,6 +65,34 @@ struct ItemDetails {
     std::string uniqueName;
     bool operator==(const ItemDetails&) const = default;
 };
+struct ItemSkill {
+    std::string id;
+    int level;
+    auto operator<=>(const ItemSkill&) const = default;
+};
+inline std::optional<std::vector<ItemSkill>> readSkills(const PluginSDK::Context& ctx, uintptr_t address) {
+    auto result = ctx.Inventory.ReadItemGrantedSkills(address);
+    if (!result.Supported || result.Status < 0)
+        return {};
+    std::vector<ItemSkill> skills;
+    skills.reserve(result.Skills.size());
+    for (auto& skill : result.Skills) {
+        lowerAscii(skill.Path);
+        std::string_view path = skill.Path;
+        if (path.starts_with("metadata/items/gems/") || path.starts_with("metadata/items/gem/"))
+            path.remove_prefix(path.find_last_of('/') + 1);
+        skills.push_back({std::string(path), skill.Level});
+    }
+    std::sort(skills.begin(), skills.end());
+    return skills;
+}
+inline bool matchesSkill(const Rule& rule, const Catalog& catalog, const std::vector<ItemSkill>& skills) {
+    const auto& wanted = catalog.canonicalSkill(rule.grantedSkill);
+    return std::any_of(skills.begin(), skills.end(), [&](const ItemSkill& skill) {
+        return (wanted == Rule::anyGrantedSkill || catalog.canonicalSkill(skill.id) == wanted) &&
+               (!rule.minGrantedSkillLevel || skill.level >= rule.minGrantedSkillLevel);
+    });
+}
 inline bool sameShop(const PluginSDK::Inventory& a, const PluginSDK::Inventory& b) {
     auto grid = [](const PluginSDK::Inventory& inv) {
         return std::tie(inv.InventoryId, inv.TotalBoxesX, inv.TotalBoxesY, inv.Grid.Valid,
@@ -67,6 +100,7 @@ inline bool sameShop(const PluginSDK::Inventory& a, const PluginSDK::Inventory& 
     };
     auto slot = [](const PluginSDK::InventoryItem& it) {
         return std::tie(it.Address, it.Path, it.BaseTypeName, it.UniqueName, it.Rarity, it.StackCount, it.IsIdentified,
+                        it.ItemLevel, it.IsCorrupted, it.CraftedModCount,
                         it.SlotX, it.SlotY, it.Width, it.Height, it.ScreenValid, it.ScreenX, it.ScreenY,
                         it.ScreenW, it.ScreenH);
     };
@@ -120,11 +154,11 @@ inline ItemDetails readDetails(const PluginSDK::Context& ctx, const PluginSDK::I
         if (!result.identified && list != &mods.ImplicitMods)
             continue;
         for (auto& m : *list)
-            result.rolls.push_back({m.Id,
+            result.rolls.push_back({std::move(m.Id),
                                     m.Hash32,
                                     {m.Value0, m.Value1},
-                                    m.StatKey.empty() ? m.Name : m.StatKey,
-                                    m.AffixName,
+                                    m.StatKey.empty() ? std::move(m.Name) : std::move(m.StatKey),
+                                    std::move(m.AffixName),
                                     m.GenerationType,
                                     list == &mods.ExplicitMods,
                                     list == &mods.ImplicitMods,
@@ -133,10 +167,14 @@ inline ItemDetails readDetails(const PluginSDK::Context& ctx, const PluginSDK::I
     return result;
 }
 
-using MatchedShopItems = std::vector<std::pair<const PluginSDK::InventoryItem*, ItemDetails>>;
+struct MatchedShopItem {
+    const PluginSDK::InventoryItem* item;
+    std::optional<ItemDetails> details;
+    std::optional<std::vector<ItemSkill>> skills;
+};
 
 inline bool shopStillMatches(const PluginSDK::Context& ctx, uint64_t area, const ShopRead& initial,
-                             const MatchedShopItems& matched) {
+                             const std::vector<MatchedShopItem>& matched) {
     auto current = readShop(ctx, area);
     if (!current.published())
         return false;
@@ -145,8 +183,9 @@ inline bool shopStillMatches(const PluginSDK::Context& ctx, uint64_t area, const
     if (!sameShop(initial.stock, current.stock))
         return false;
 
-    for (const auto& [item, details] : matched) {
-        if (readDetails(ctx, *item) != details)
+    for (const auto& [item, details, skills] : matched) {
+        if ((details && readDetails(ctx, *item) != *details) ||
+            (skills && readSkills(ctx, item->Address) != skills))
             return false;
     }
     if (matched.empty())

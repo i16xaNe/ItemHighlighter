@@ -43,12 +43,15 @@ struct Category {
     std::string ru;
     std::vector<size_t> poolIds;
     std::map<std::string, Text> bases;
+    std::set<std::string> grantedSkills;
     std::map<std::string, int> defences;
     std::map<std::string, ModType> mods;
     std::unordered_map<std::string, std::vector<std::string>> groupsByStat;
     std::map<std::string, std::vector<std::string>> alternatives;
     std::unordered_map<std::string, int> sidesById;
     std::unordered_map<uint32_t, int> sidesByHash;
+    std::set<std::string> desecratedIds;
+    std::set<uint32_t> desecratedHashes;
 };
 struct Catalog {
     struct BaseDetails {
@@ -110,6 +113,18 @@ struct Catalog {
         });
     }
     std::unordered_map<std::string, BaseDetails> baseDetails;
+    std::map<std::string, Text> grantedSkills;
+    std::unordered_map<std::string, int> skillSprites;
+    std::unordered_map<std::string, std::string> skillAliases;
+    std::unordered_map<std::string, std::set<std::string>> skillsByBase;
+    const std::string& canonicalSkill(const std::string& id) const {
+        auto alias = skillAliases.find(id);
+        return alias == skillAliases.end() ? id : alias->second;
+    }
+    int skillSprite(const std::string& id) const {
+        auto sprite = skillSprites.find(canonicalSkill(id));
+        return sprite == skillSprites.end() ? -1 : sprite->second;
+    }
     std::map<std::string, Category> categories;
     std::unordered_map<std::string, std::string> categoryOfBase;
     std::unordered_map<std::string, std::string> categoryByFolder;
@@ -144,6 +159,29 @@ struct Catalog {
         if (file.at("format") != 2)
             throw std::runtime_error("catalog format");
         Catalog result;
+        if (file.contains("grantedSkills"))
+            file.at("grantedSkills").get_to(result.grantedSkills);
+        if (file.contains("skillsByBase"))
+            file.at("skillsByBase").get_to(result.skillsByBase);
+        std::map<Text, std::string> skillByName;
+        for (const auto& [id, label] : result.grantedSkills) {
+            auto [entry, first] = skillByName.try_emplace(label, id);
+            if (!first)
+                result.skillAliases.emplace(id, entry->second);
+        }
+        if (file.contains("skillSprites")) {
+            std::map<std::string, int> sprites;
+            file.at("skillSprites").get_to(sprites);
+            for (const auto& [id, index] : sprites)
+                if (index >= 0 && result.grantedSkills.contains(id))
+                    result.skillSprites.try_emplace(result.canonicalSkill(id), index);
+        }
+        for (auto& [base, skills] : result.skillsByBase) {
+            std::set<std::string> canonical;
+            for (const auto& id : skills)
+                canonical.insert(result.canonicalSkill(id));
+            skills = std::move(canonical);
+        }
         if (file.contains("baseDetails"))
             for (const auto& [id, row] : file.at("baseDetails").items())
                 result.baseDetails.emplace(id, BaseDetails{row.at(0).get<int>(), row.at(1).get<int>(),
@@ -163,6 +201,8 @@ struct Catalog {
             if (data.contains("defences"))
                 data.at("defences").get_to(category.defences);
             for (auto& [pathId, names] : category.bases) {
+                if (auto skills = result.skillsByBase.find(pathId); skills != result.skillsByBase.end())
+                    category.grantedSkills.insert(skills->second.begin(), skills->second.end());
                 result.categoryOfBase.emplace(pathId, key);
                 auto folder = pathId.substr(0, pathId.find_last_of('/'));
                 auto [folderEntry, added] = result.categoryByFolder.emplace(folder, key);
@@ -197,11 +237,15 @@ struct Catalog {
                 for (auto& [id, row] : def.at("tiers").items()) {
                     int tier = row.at(0).get<int>();
                     mod.byId[id] = tier;
+                    if (mod.desecrated)
+                        category.desecratedIds.insert(id);
                     if (mod.generation != implicitGroup)
                         category.sidesById[id] |= mod.generation;
                     if (!row.at(1).is_null()) {
                         auto hash = row.at(1).get<uint32_t>();
                         mod.byHash[hash] = tier;
+                        if (mod.desecrated)
+                            category.desecratedHashes.insert(hash);
                         if (mod.generation != implicitGroup)
                             category.sidesByHash[hash] |= mod.generation;
                     }

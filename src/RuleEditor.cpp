@@ -57,6 +57,7 @@ const ModifierSection* modifierSection(const ModType& mod) {
 }
 
 namespace {
+constexpr char skillAtlas[] = "GrantedSkills";
 struct IconImage {
     std::string_view name;
     UINT width, height;
@@ -188,7 +189,7 @@ void Highlighter::drawModIcon(const std::string& icon, ImVec2 pos, float size, i
         return;
     ImVec2 uv0{0, 0}, uv1{1, 1};
     if (sprite >= 0) {
-        const int tile = icon == "UniqueItems" ? 64 : 40;
+        const int tile = icon == skillAtlas ? 32 : icon == "UniqueItems" ? 64 : 40;
         const int columns = texture.width / tile;
         if (!columns || sprite >= columns * (texture.height / tile))
             return;
@@ -197,6 +198,20 @@ void Highlighter::drawModIcon(const std::string& icon, ImVec2 pos, float size, i
         uv1 = {(x + tile - .5f) / texture.width, (y + tile - .5f) / texture.height};
     }
     auto id = reinterpret_cast<ImTextureID>(texture.view.Get());
+    if (icon == skillAtlas && sprite >= 0) {
+        const float radius = size * .5f;
+        const float inset = std::max(1.f, size * .085f);
+        const float rim = std::max(1.f, size * .055f);
+        const ImVec2 center{pos.x + radius, pos.y + radius};
+        draw->AddCircleFilled(center, radius, IM_COL32(25, 18, 14, 255));
+        draw->AddImageRounded(id, {pos.x + inset, pos.y + inset},
+                              {pos.x + size - inset, pos.y + size - inset}, uv0, uv1,
+                              IM_COL32(240, 228, 213, 255), radius - inset);
+        draw->AddCircle(center, radius - rim * .5f, IM_COL32(132, 92, 54, 255), 0, rim);
+        draw->PathArcTo(center, radius - rim * .5f, IM_PI, IM_PI * 1.65f);
+        draw->PathStroke(IM_COL32(191, 145, 85, 255), 0, rim);
+        return;
+    }
     draw->AddImage(id, pos, {pos.x + size, pos.y + size}, uv0, uv1);
 }
 
@@ -516,7 +531,7 @@ bool Highlighter::select(const char* id, const std::string& preview, std::string
                 bool selected = ImGui::Selectable("##option", key == option.id, 0, {0, rowHeight});
                 if (hasIcon && ImGui::IsItemVisible())
                     drawModIcon(option.icon, {pos.x, pos.y + (rowHeight - iconSize) * .5f}, iconSize,
-                                option.unique ? option.unique->sprite : -1);
+                                option.unique ? option.unique->sprite : option.sprite);
                 if (selected) {
                     key = option.id;
                     edited = true;
@@ -794,12 +809,44 @@ void Highlighter::editor() {
     }
     PluginUi::EndCard();
 }
+std::string Highlighter::skillName(const std::string& id) const {
+    if (id.empty())
+        return tr("Any · no filter", "Любое · без проверки");
+    if (id == Rule::anyGrantedSkill)
+        return tr("Any granted skill", "Любое даруемое умение");
+    auto skill = catalog.grantedSkills.find(id);
+    return skill == catalog.grantedSkills.end() ? tr("Unavailable skill", "Недоступное умение") : skill->second[ru];
+}
+
+std::vector<Choice> Highlighter::skillChoices(const Rule& rule, const Category& category) const {
+    std::set<std::string> relevant;
+    if (!rule.isUnique()) {
+        if (rule.bases.empty())
+            relevant = category.grantedSkills;
+        else
+            for (const auto& path : rule.bases)
+                if (auto skills = catalog.skillsByBase.find(path); skills != catalog.skillsByBase.end())
+                    relevant.insert(skills->second.begin(), skills->second.end());
+    }
+    std::vector<Choice> options;
+    for (const auto& [id, names] : catalog.grantedSkills) {
+        if (catalog.skillAliases.contains(id) || (!relevant.empty() && !relevant.contains(id)))
+            continue;
+        int sprite = catalog.skillSprite(id);
+        options.push_back({id, names[ru], sprite >= 0 ? skillAtlas : "GearSkillLevel", nullptr, nullptr, sprite});
+    }
+    sortChoices(options, ru);
+    options.insert(options.begin(), Choice{"", skillName("")});
+    return options;
+}
+
 void Highlighter::conditions(Rule& r) {
     float available = ImGui::GetContentRegionAvail().x;
     ImGui::BeginGroup();
     PluginUi::LabelColumn col(
         {tr("Item type", "Тип предмета"), tr("Base types", "Базы предмета"), tr("Unique item", "Уникальный предмет"),
          tr("Character level", "Уровень персонажа"), tr("Item level from", "Уровень предмета от"), tr("Item rarity", "Редкость предмета"),
+         tr("Granted skill", "Даруемое умение"), tr("Granted skill level from", "Уровень умения от"),
          tr("Minimum required", "Минимум обязательных"), tr("Minimum additional", "Минимум дополнительных"),
          r.category == "Waystones" ? tr("Minimum dangerous", "Минимум опасных") : "",
          tr("Min. free prefixes", "Свободных префиксов от"),
@@ -891,6 +938,33 @@ void Highlighter::conditions(Rule& r) {
                 changed();
             }
         }
+        col.Row(tr("Granted skill", "Даруемое умение"));
+        const bool skillsSupported = ctx()->Inventory.HasGrantedSkills();
+        const int skillSprite = catalog.skillSprite(r.grantedSkill);
+        if (select("##grantedSkill", skillName(r.grantedSkill), r.grantedSkill,
+                   [&] { return skillChoices(r, c); },
+                   skillSprite >= 0 ? skillAtlas : catalog.grantedSkills.contains(r.grantedSkill) ? "GearSkillLevel" : "",
+                   skillSprite)) {
+            if (r.grantedSkill.empty())
+                r.minGrantedSkillLevel = 0;
+            changed();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", skillsSupported
+                ? tr("The skill the item itself grants, such as a skill granted by an amulet.",
+                     "Умение, которое даёт сам предмет, например амулет.")
+                : tr("Granted skill filters require Fixer 395 or newer.",
+                     "Для фильтра по умениям нужен Fixer 395 или новее."));
+        if (!skillsSupported && !r.grantedSkill.empty())
+            PluginUi::Hint(tr("Fixer 395 or newer is required for this rule to match.",
+                              "Это правило сработает в Fixer 395 или новее."));
+        if (!r.grantedSkill.empty() &&
+            PluginUi::SliderIntRow(col, tr("Granted skill level from", "Уровень умения от"), "##skillLevel",
+                                   &r.minGrantedSkillLevel, 0, Rule::skillLevelCap,
+                                   r.minGrantedSkillLevel ? "%d" : tr("0 · Any", "0 · Любой"),
+                                   tr("Minimum base level of the skill granted by the item. 0 ignores level.",
+                                      "Минимальный базовый уровень умения на предмете. При 0 уровень не проверяется.")))
+            changed();
         if (r.usesLevelFilters()) {
             if (PluginUi::SliderIntRow(col, tr("Item level from", "Уровень предмета от"), "##minItemLevel",
                                        &r.minItemLevel, 0, Rule::itemLevelCap,
@@ -1198,6 +1272,14 @@ void Highlighter::preview() {
     ImGui::EndGroup();
     if (unique && !unique->description[ru].empty())
         ImGui::TextWrapped("%s", unique->description[ru].c_str());
+    if (!r.grantedSkill.empty()) {
+        auto skill = skillName(r.grantedSkill);
+        if (r.minGrantedSkillLevel)
+            skill += tr(" · level ", " · уровень ") + std::to_string(r.minGrantedSkillLevel) + "+";
+        const int sprite = catalog.skillSprite(r.grantedSkill);
+        modIconBeforeText(sprite >= 0 ? skillAtlas : "GearSkillLevel", sprite);
+        ImGui::TextWrapped("%s · %s", tr("Granted skill", "Даруемое умение"), skill.c_str());
+    }
     if (r.usesLevelFilters()) {
         if (r.minItemLevel)
             ImGui::TextWrapped(tr("Item level %d+", "Уровень предмета %d+"), r.minItemLevel);

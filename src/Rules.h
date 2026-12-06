@@ -176,8 +176,10 @@ inline bool fitsFreeSlots(const Rule& rule, const std::string& categoryKey, cons
     int prefixCapacity = capacity, suffixCapacity = capacity;
     int prefixes = 0, suffixes = 0, unknown = 0;
     for (const auto& roll : rolls) {
-        auto catalogMod = category.mods.find(roll.id);
-        if (!roll.explicitMod && (catalogMod == category.mods.end() || !catalogMod->second.desecrated)) {
+        const bool desecrated = !roll.implicitMod &&
+                                (category.desecratedIds.contains(roll.id) ||
+                                 (roll.hash && category.desecratedHashes.contains(roll.hash)));
+        if (!roll.explicitMod && !desecrated) {
             bool paired = roll.id.starts_with("RingImplicitPrefixSuffixAllowed") ||
                           roll.id.starts_with("AmuletImplicitPrefixSuffixAllowed");
             auto delta = [&](int component) {
@@ -469,8 +471,11 @@ inline std::optional<int> matchColor(const Rule& rule, const Category& category,
                ? rule.additionalColor
                : rule.color;
 }
+inline bool usesCharacterLevel(const Rule& rule) {
+    return rule.enabled && rule.usesLevelFilters() && (rule.level > 1 || rule.maxLevel < 100);
+}
 inline bool candidate(const Rule& rule, const std::string& category, const std::string& base, int level) {
-    return rule.enabled && (!rule.usesLevelFilters() || (level >= rule.level && level <= rule.maxLevel)) &&
+    return rule.enabled && (!usesCharacterLevel(rule) || (level >= rule.level && level <= rule.maxLevel)) &&
            (rule.category == anyType || rule.category == category) &&
            (rule.bases.empty() || rule.bases.contains(base));
 }

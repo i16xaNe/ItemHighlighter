@@ -53,7 +53,11 @@ struct Rule {
     std::vector<Condition> conditions;
     int maxLevel = 100, rarity = -1;
     static constexpr int itemLevelCap = 100;
+    static constexpr int skillLevelCap = 20;
+    static constexpr char anyGrantedSkill[] = "*";
     int minItemLevel = 0;
+    int minGrantedSkillLevel = 0;
+    std::string grantedSkill;
     int minFreePrefixes = 0, minFreeSuffixes = 0;
     int color = 0x5BB1FF;
     int additionalColor = 0xFFB020;
@@ -85,7 +89,8 @@ struct Rule {
     }
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE(Rule, category, bases, level, minRequired, minAdditional,
                                                   enabled, conditions, maxLevel, rarity, minItemLevel, minFreePrefixes,
-                                                  minFreeSuffixes, color, additionalColor, markBest, criteria, minDangerous, dangerColor, name, uniqueItem)
+                                                  minFreeSuffixes, color, additionalColor, markBest, criteria, minDangerous,
+                                                  dangerColor, name, uniqueItem, grantedSkill, minGrantedSkillLevel)
     friend void from_json(const json& j, Rule& rule) {
         Rule r;
         r.name = j.value("name", std::string{});
@@ -97,6 +102,9 @@ struct Rule {
         r.bases.erase("");
         r.level = j.value("level", r.level);
         r.minItemLevel = std::clamp(j.value("minItemLevel", 0), 0, itemLevelCap);
+        r.grantedSkill = j.value("grantedSkill", std::string{});
+        r.minGrantedSkillLevel = r.grantedSkill.empty()
+                                     ? 0 : std::clamp(j.value("minGrantedSkillLevel", 0), 0, skillLevelCap);
         r.maxLevel = j.value("maxLevel", r.maxLevel);
         r.enabled = j.value("enabled", r.enabled);
         r.conditions = j.value("conditions", r.conditions);
