@@ -1,14 +1,18 @@
 #include "Highlighter.h"
+#include "Overlay.h"
+#include "RuleColor.h"
 
 namespace items {
 namespace {
 enum class ModFamily { AttackDamage, Resistance, Attribute };
+
 struct MemberLabel {
     const char* text;
     const char* en;
     const char* ru;
     ModFamily family;
 };
+
 constexpr MemberLabel memberLabels[] = {
     {"Adds # to # Cold damage to Attacks", "Cold damage to attacks", "Урон холодом к атакам",
      ModFamily::AttackDamage},
@@ -26,6 +30,7 @@ constexpr MemberLabel memberLabels[] = {
     {"# to Dexterity", "Dexterity", "Ловкость", ModFamily::Attribute},
     {"# to Intelligence", "Intelligence", "Интеллект", ModFamily::Attribute},
 };
+
 const MemberLabel* memberLabel(const Category& cat, const std::string& id) {
     auto it = cat.mods.find(id);
     if (it != cat.mods.end())
@@ -36,10 +41,12 @@ const MemberLabel* memberLabel(const Category& cat, const std::string& id) {
 }
 
 }
+
 const char* Highlighter::criterionName(const Category& cat, const std::string& key) const {
     auto it = cat.mods.find(key);
     return it == cat.mods.end() ? tr("Unavailable mod", "Мод недоступен") : it->second.text[ru].c_str();
 }
+
 const char* Highlighter::rankLabel(const Category& cat, const Criterion& key) const {
     if (!key.group())
         return criterionName(cat, key.mod);
@@ -60,7 +67,8 @@ const char* Highlighter::rankLabel(const Category& cat, const Criterion& key) co
         return tr("Attributes", "Характеристики");
     return tr("Mod group", "Группа модов");
 }
-void Highlighter::groupMemberList(const Category& cat, const Rule& rule, const Criterion& group) {
+
+void Highlighter::drawGroupMembers(const Category& cat, const Rule& rule, const Criterion& group) {
     const auto& style = ImGui::GetStyle();
     const float indent = ImGui::GetFontSize();
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
@@ -79,7 +87,7 @@ void Highlighter::groupMemberList(const Category& cat, const Rule& rule, const C
             ImGui::GetColorU32(ImGuiCol_TextDisabled));
         ImGui::Indent(indent);
         if (auto mod = cat.mods.find(condition.mod); mod != cat.mods.end())
-            modIconBeforeText(mod->second.icon);
+            drawInlineModIcon(mod->second.icon);
         ImGui::TextWrapped("%s", line.c_str());
         if (shortName)
             PluginUi::Tip(full);
@@ -87,8 +95,9 @@ void Highlighter::groupMemberList(const Category& cat, const Rule& rule, const C
     }
     ImGui::PopStyleVar();
 }
-void Highlighter::groupPopup(Rule& r, const Category& cat, const std::vector<Choice>& choices,
-                             bool focusName) {
+
+void Highlighter::drawGroupPopup(Rule& r, const Category& cat, const std::vector<Choice>& choices,
+                                 bool focusName) {
     if (!ImGui::BeginPopup("editRankGroup"))
         return;
     ImGui::TextUnformatted(tr("Group name", "Название группы"));
@@ -101,7 +110,7 @@ void Highlighter::groupPopup(Rule& r, const Category& cat, const std::vector<Cho
     for (const auto& opt : choices) {
         bool selected = groupDraft.members.contains(opt.id);
         ImGui::PushID(opt.id.c_str());
-        modIconBeforeText(opt.icon);
+        drawInlineModIcon(opt.icon);
         if (ImGui::Checkbox(opt.label.c_str(), &selected)) {
             if (selected)
                 groupDraft.members.insert(opt.id);
@@ -129,7 +138,7 @@ void Highlighter::groupPopup(Rule& r, const Category& cat, const std::vector<Cho
             r.criteria.push_back(groupDraft);
         else
             r.criteria.at(editGroupIndex) = groupDraft;
-        changed();
+        markProfileChanged();
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndDisabled();
@@ -138,10 +147,11 @@ void Highlighter::groupPopup(Rule& r, const Category& cat, const std::vector<Cho
         ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
-void Highlighter::rankingEditor(Rule& r, const Category& cat) {
+
+void Highlighter::drawRankingEditor(Rule& r, const Category& cat) {
     if (PluginUi::Check(tr("Mark the best item with a star", "Отмечать лучший предмет звездой"), "markBest",
                         &r.markBest))
-        changed();
+        markProfileChanged();
     PluginUi::Hint(tr("Compare visible items highlighted by this rule.",
                       "Сравниваются видимые предметы, подсвеченные этим правилом."));
     PluginUi::Heading(nullptr, tr("Comparison order", "Порядок сравнения"));
@@ -206,11 +216,11 @@ void Highlighter::rankingEditor(Rule& r, const Category& cat) {
                     focusName = true;
                 }
                 PluginUi::Tip(tr("Rename group", "Переименовать группу"));
-                groupMemberList(cat, r, key);
+                drawGroupMembers(cat, r, key);
             } else {
                 std::string label = criterionName(cat, key.mod);
                 if (auto mod = cat.mods.find(key.mod); mod != cat.mods.end() && !mod->second.icon.empty()) {
-                    modIconBeforeText(mod->second.icon);
+                    drawInlineModIcon(mod->second.icon);
                     ImGui::SetNextItemWidth(-1);
                 }
                 if (std::none_of(choices.begin(), choices.end(),
@@ -218,7 +228,7 @@ void Highlighter::rankingEditor(Rule& r, const Category& cat) {
                     label += tr(" (inactive)", " (выкл.)");
                 if (select("##criterion", label, key.mod, [&] { return available(key.mod); })) {
                     key.byTier = false;
-                    changed();
+                    markProfileChanged();
                 }
             }
             if (!compact)
@@ -230,7 +240,7 @@ void Highlighter::rankingEditor(Rule& r, const Category& cat) {
             ImGui::BeginDisabled(!r.uniqueItem.empty());
             if (PluginUi::Combo("##mode", mode, {tr("By value", "По значению"), tr("By tier", "По тиру")})) {
                 key.byTier = mode == 1;
-                changed();
+                markProfileChanged();
             }
             ImGui::EndDisabled();
             if (key.group() && ImGui::IsItemHovered()) {
@@ -275,7 +285,7 @@ void Highlighter::rankingEditor(Rule& r, const Category& cat) {
             r.criteria.erase(r.criteria.begin() + from);
         else
             std::swap(r.criteria[from], r.criteria[to]);
-        changed();
+        markProfileChanged();
     }
     const bool hasUnused = std::any_of(choices.begin(), choices.end(), [&](const Choice& choice) {
         return std::none_of(r.criteria.begin(), r.criteria.end(),
@@ -287,7 +297,7 @@ void Highlighter::rankingEditor(Rule& r, const Category& cat) {
     if (select("##addCriterion", tr("+ Add criterion", "+ Добавить критерий"), added,
                [&] { return available({}); })) {
         r.criteria.push_back({added});
-        changed();
+        markProfileChanged();
     }
     ImGui::EndDisabled();
     ImGui::BeginDisabled(choices.empty());
@@ -298,13 +308,14 @@ void Highlighter::rankingEditor(Rule& r, const Category& cat) {
         groupDraft = create ? Criterion{} : r.criteria.at(openGroup);
         ImGui::OpenPopup("editRankGroup");
     }
-    groupPopup(r, cat, choices, focusName || create);
+    drawGroupPopup(r, cat, choices, focusName || create);
     if (choices.empty())
         PluginUi::Hint(tr("Enable a modifier in Conditions.", "Включите мод на вкладке «Условия»."));
     if (r.markBest && !r.criteria.empty())
-        rankingPreview(r, cat);
+        drawRankingPreview(r, cat);
 }
-void Highlighter::rankingPreview(const Rule& r, const Category& cat) {
+
+void Highlighter::drawRankingPreview(const Rule& r, const Category& cat) {
     PluginUi::Heading(ICON_FA_EYE, tr("Preview", "Предпросмотр"));
     const Highlight* first = nullptr;
     const Highlight* second = nullptr;

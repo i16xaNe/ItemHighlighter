@@ -10,12 +10,15 @@ namespace items {
 inline int highlightAlpha(int transparency) {
     return ((100 - transparency) * 255 + 50) / 100;
 }
+
 inline ImU32 rgba(int rgb, int alpha) {
     return IM_COL32((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, alpha);
 }
+
 inline ImVec4 rgbVector(int rgb) {
     return ImGui::ColorConvertU32ToFloat4(rgba(rgb, 255));
 }
+
 inline bool parseRgb(const char* input, int& rgb) {
     int r = 0, g = 0, b = 0;
     for (auto format :

@@ -1,5 +1,5 @@
 #pragma once
-#include "json.hpp"
+#include "nlohmann/json.hpp"
 #include <algorithm>
 #include <array>
 #include <set>
@@ -11,6 +11,7 @@ using json = nlohmann::json;
 inline constexpr char anyType[] = "Any";
 enum class ModRole { Required, Additional, Dangerous };
 enum class Corruption { Any, Corrupted, Uncorrupted };
+
 struct Condition {
     std::string mod;
     int tier = 0;
@@ -20,7 +21,9 @@ struct Condition {
     ModRole role = ModRole::Required;
     bool enabled = true;
     bool operator==(const Condition&) const = default;
-    NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE(Condition, mod, tier, useMin, minimum, component, role, enabled)
+    NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE(Condition, mod, tier, useMin, minimum, component, role,
+                                                  enabled)
+
     friend void from_json(const json& j, Condition& c) {
         c.mod = j.value("mod", std::string{});
         c.tier = j.value("tier", 0);
@@ -32,19 +35,23 @@ struct Condition {
         c.role = role >= 0 && role <= 2 ? static_cast<ModRole>(role) : ModRole::Required;
     }
 };
+
 struct Criterion {
     std::string mod;
     bool byTier = false;
     std::set<std::string> members;
     std::string name;
+
     bool group() const {
         return mod.empty();
     }
+
     bool uses(const std::string& id) const {
         return group() ? members.contains(id) : mod == id;
     }
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Criterion, mod, byTier, members, name)
 };
+
 struct Rule {
     static constexpr int maxMods = 6, maxFreePerSide = 3;
     std::string category = anyType;
@@ -68,6 +75,7 @@ struct Rule {
     std::vector<Criterion> criteria;
     std::string name;
     std::string uniqueItem;
+
     void removeCriterionMod(const std::string& id) {
         std::erase_if(criteria, [&](Criterion& key) {
             if (!key.group())
@@ -76,12 +84,15 @@ struct Rule {
             return key.members.empty();
         });
     }
+
     bool isUnique() const {
         return rarity == 3;
     }
+
     bool usesLevelFilters() const {
         return !isUnique() && category != "Waystones" && category != "Tablet";
     }
+
     void clampMinima() {
         minDangerous = std::clamp(minDangerous, 0, maxMods);
         minRequired = std::clamp(minRequired, 0, maxMods);
@@ -90,10 +101,11 @@ struct Rule {
         minFreeSuffixes = std::clamp(minFreeSuffixes, 0, maxFreePerSide);
     }
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE(Rule, category, bases, level, minRequired, minAdditional,
-                                                  enabled, conditions, maxLevel, rarity, minItemLevel, minFreePrefixes,
-                                                  minFreeSuffixes, color, additionalColor, markBest, criteria, minDangerous,
-                                                  dangerColor, name, uniqueItem, grantedSkill, minGrantedSkillLevel,
-                                                  corruption)
+                                                  enabled, conditions, maxLevel, rarity, minItemLevel,
+                                                  minFreePrefixes, minFreeSuffixes, color, additionalColor,
+                                                  markBest, criteria, minDangerous, dangerColor, name,
+                                                  uniqueItem, grantedSkill, minGrantedSkillLevel, corruption)
+
     friend void from_json(const json& j, Rule& rule) {
         Rule r;
         r.name = j.value("name", std::string{});
@@ -106,8 +118,8 @@ struct Rule {
         r.level = j.value("level", r.level);
         r.minItemLevel = std::clamp(j.value("minItemLevel", 0), 0, itemLevelCap);
         r.grantedSkill = j.value("grantedSkill", std::string{});
-        r.minGrantedSkillLevel = r.grantedSkill.empty()
-                                     ? 0 : std::clamp(j.value("minGrantedSkillLevel", 0), 0, skillLevelCap);
+        r.minGrantedSkillLevel =
+            r.grantedSkill.empty() ? 0 : std::clamp(j.value("minGrantedSkillLevel", 0), 0, skillLevelCap);
         r.maxLevel = j.value("maxLevel", r.maxLevel);
         r.enabled = j.value("enabled", r.enabled);
         r.conditions = j.value("conditions", r.conditions);
@@ -134,18 +146,21 @@ struct Rule {
         rule = std::move(r);
     }
 };
+
 struct Profile {
     std::string name;
     std::vector<Rule> rules;
     std::array<bool, 3> scopes{true, true, true};
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Profile, name, rules, scopes)
 };
+
 struct Settings {
     int version = 2, active = 0, language = 0;
     std::vector<Profile> profiles;
     int fillTransparency = 89, borderTransparency = 2;
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Settings, version, active, language, profiles,
                                                 fillTransparency, borderTransparency)
+
     static Settings example(bool ru) {
         Rule boots;
         boots.category = "Boots";
@@ -156,6 +171,7 @@ struct Settings {
         boots.conditions.back().role = ModRole::Additional;
         return {2, 0, 0, {{ru ? "Эндгейм" : "Endgame", {boots}}}};
     }
+
     void validate() {
         if ((version != 1 && version != 2) || profiles.empty())
             throw std::runtime_error("invalid settings");

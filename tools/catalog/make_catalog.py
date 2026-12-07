@@ -483,7 +483,7 @@ def add_granted_skills(result, items, en, ru):
 
 def generate(resources, base_items, mod_export):
     folder = resources / "mod_categories"
-    waystone_icons = {path.stem for path in Path(__file__).with_name("icons").glob("Map*.png")}
+    waystone_icons = {path.stem for path in (Path(__file__).resolve().parents[2] / "Plugins/ItemHighlighter/resources/icons").glob("Map*.png")}
     equipment_icons = {stat: icon for icon, stats in read(Path(__file__).with_name("equipment_icons.json")).items()
                        for stat in stats}
     local = read(resources / "autocraft/i18n/ru.json")

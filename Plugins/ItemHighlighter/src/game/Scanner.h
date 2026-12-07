@@ -8,6 +8,7 @@
 
 namespace items {
 using Clock = std::chrono::steady_clock;
+
 struct Highlight {
     Box rect;
     int color;
@@ -18,6 +19,7 @@ struct Highlight {
     std::string base;
     bool best = false;
 };
+
 inline void markWinners(std::vector<Highlight>& boxes, std::vector<uintptr_t>& previous, size_t ruleCount) {
     previous.resize(ruleCount);
     std::vector<Highlight*> winners(ruleCount, nullptr);
@@ -39,11 +41,13 @@ inline void markWinners(std::vector<Highlight>& boxes, std::vector<uintptr_t>& p
             winners[i]->best = true;
     }
 }
+
 struct Frame {
     uint64_t area = 0;
     std::vector<Highlight> boxes;
     Clock::time_point at{};
 };
+
 class Scanner {
     const PluginSDK::Context* ctx = nullptr;
     const Catalog* catalog = nullptr;
@@ -56,6 +60,7 @@ class Scanner {
     float width = 0, height = 0;
     Clock::time_point heartbeat{};
     std::shared_ptr<const Frame> frame;
+
     struct Cached {
         std::string path;
         bool identified, snapshotCorrupted;
@@ -63,7 +68,9 @@ class Scanner {
         ItemDetails details;
         Clock::time_point readAt;
     };
+
     std::unordered_map<uintptr_t, Cached> cache;
+
     struct CachedSkills {
         std::string path;
         int inventory, revision;
@@ -72,6 +79,7 @@ class Scanner {
         Clock::time_point readAt;
         std::vector<ItemSkill> skills;
     };
+
     struct Visible {
         const PluginSDK::InventoryItem* item;
         const Category* cat;
@@ -82,6 +90,7 @@ class Scanner {
         bool npc;
         Scope scope;
     };
+
     std::unordered_map<uintptr_t, CachedSkills> skillCache;
     uint64_t lastArea = 0;
     uint64_t selectionEpoch = 0, lastSelectionEpoch = 0;
@@ -99,8 +108,9 @@ class Scanner {
         auto hit = skillCache.find(item.Address);
         if (hit != skillCache.end()) {
             const auto& entry = hit->second;
-            if (entry.path == visible.path && entry.inventory == visible.inventory && entry.revision == visible.revision &&
-                entry.stamp == stamp && entry.identified == item.IsIdentified && entry.corrupted == item.IsCorrupted &&
+            if (entry.path == visible.path && entry.inventory == visible.inventory &&
+                entry.revision == visible.revision && entry.stamp == stamp &&
+                entry.identified == item.IsIdentified && entry.corrupted == item.IsCorrupted &&
                 (stamp || now - entry.readAt < std::chrono::seconds(2)))
                 return &entry.skills;
         }
@@ -169,7 +179,8 @@ class Scanner {
                 }
                 if (found != catalog->categoryOfBase.end())
                     visible.push_back({&it, &catalog->categories.at(found->second), &found->second,
-                                       found->first, *b, inv.InventoryId, inv.ServerRequestCounter, npc, scope});
+                                       found->first, *b, inv.InventoryId, inv.ServerRequestCounter, npc,
+                                       scope});
                 else if (path.starts_with("Metadata/Items/")) {
                     const auto folder =
                         catalog->categoryByFolder.find(path.substr(0, path.find_last_of('/')));
@@ -207,9 +218,8 @@ class Scanner {
         for (size_t i = 0; i < p.rules.size(); ++i) {
             const auto& r = p.rules[i];
             if (r.enabled && r.category == "Waystones" && r.minDangerous > 0 &&
-                std::any_of(r.conditions.begin(), r.conditions.end(), [](const Condition& c) {
-                    return c.enabled && c.role == ModRole::Dangerous;
-                }))
+                std::any_of(r.conditions.begin(), r.conditions.end(),
+                            [](const Condition& c) { return c.enabled && c.role == ModRole::Dangerous; }))
                 dangerRules.push_back(i);
         }
         size_t start = visible.empty() ? 0 : cursor % visible.size();
@@ -250,11 +260,11 @@ class Scanner {
                 }
                 const ItemDetails* details = nullptr;
                 const int minItemLevel = r.usesLevelFilters() ? r.minItemLevel : 0;
-                const bool needsDetails = checkDanger || minItemLevel > 0 || r.rarity >= 0 ||
-                                          r.corruption != Corruption::Any ||
-                                          (!r.isUnique() && (r.minFreePrefixes || r.minFreeSuffixes)) ||
-                                          (!r.conditions.empty() && (r.minRequired || r.minAdditional ||
-                                                                     (r.markBest && !r.criteria.empty())));
+                const bool needsDetails =
+                    checkDanger || minItemLevel > 0 || r.rarity >= 0 || r.corruption != Corruption::Any ||
+                    (!r.isUnique() && (r.minFreePrefixes || r.minFreeSuffixes)) ||
+                    (!r.conditions.empty() &&
+                     (r.minRequired || r.minAdditional || (r.markBest && !r.criteria.empty())));
                 if (v.npc && needsDetails) {
                     if (!vendorDetails)
                         vendorDetails = readDetails(*ctx, item);
@@ -269,8 +279,8 @@ class Scanner {
                         if (reads < 24) {
                             pos = cache
                                       .insert_or_assign(item.Address,
-                                                        Cached{item.Path, item.IsIdentified, item.IsCorrupted, v.revision,
-                                                               readDetails(*ctx, item), now})
+                                                        Cached{item.Path, item.IsIdentified, item.IsCorrupted,
+                                                               v.revision, readDetails(*ctx, item), now})
                                       .first;
                             ++reads;
                             cursor = start + step + 1;
@@ -336,13 +346,17 @@ class Scanner {
         out.at = Clock::now();
         return out;
     }
+
     void run() {
         std::unique_lock lock(mutex);
         while (!stopping) {
             const auto generation = version;
             if (width > 0 && height > 0 && Clock::now() - heartbeat < std::chrono::seconds(1) &&
-                std::any_of(profile->scopes.begin(), profile->scopes.end(), [](bool enabled) { return enabled; }) &&
-                std::any_of(profile->rules.begin(), profile->rules.end(), [](const Rule& rule) { return rule.enabled; })) {
+                std::any_of(
+                    profile->scopes.begin(), profile->scopes.end(), [](bool enabled) { return enabled; }) &&
+                std::any_of(
+                    profile->rules.begin(), profile->rules.end(),
+                    [](const Rule& rule) { return rule.enabled; })) {
                 auto p = profile;
                 auto selection = selectionEpoch;
                 float w = width, h = height;
@@ -381,6 +395,7 @@ class Scanner {
     ~Scanner() {
         stop();
     }
+
     void start(const PluginSDK::Context* c, const Catalog& data, const Profile& p) {
         stop();
         ctx = c;
@@ -390,6 +405,7 @@ class Scanner {
         width = height = 0;
         worker = std::thread([this] { run(); });
     }
+
     void stop() {
         {
             std::lock_guard lock(mutex);
@@ -402,6 +418,7 @@ class Scanner {
         previousWinners.clear();
         frame = {};
     }
+
     void update(const Profile& p, bool resetWinners) {
         std::lock_guard lock(mutex);
         if (resetWinners)
@@ -411,6 +428,7 @@ class Scanner {
         frame = {};
         wake.notify_one();
     }
+
     std::shared_ptr<const Frame> tick(float w, float h, uint64_t area) {
         std::lock_guard lock(mutex);
         if (width != w || height != h) {

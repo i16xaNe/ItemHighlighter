@@ -20,8 +20,19 @@ Use the x64 Developer PowerShell for Visual Studio 2022 with MSVC and the Window
 
 The script writes the DLL and catalog to `build/<plugin-version>/`. Use `-Out` to choose another folder.
 
+To build in Visual Studio 2022, set the `FixerSdk` environment variable to the same SDK folder before opening `ItemHighlighter.sln`. Alternatively, place the SDK in `POEFixer/` at the repository root. Build **Release | x64** to write the DLL and catalog to `build/vs/`.
+
+## Project layout
+
+- `Plugins/ItemHighlighter/ItemHighlighter.cpp` registers the plugin with Fixer.
+- `Plugins/ItemHighlighter/src/` contains the plugin lifecycle, profiles, item catalog and rule matching.
+- `src/game/` inside the plugin reads inventory data and applies rules to visible items.
+- `src/ui/` inside the plugin draws the overlay, settings, pickers and rule editors.
+- `Plugins/ItemHighlighter/resources/icons/` holds the artwork embedded in the DLL. Third-party headers live in `Plugins/ItemHighlighter/lib/`.
+- `tools/catalog/` contains the generator and its input data.
+
 To regenerate the bundled catalog, use Fixer's resources and the PoE 2 `base_items.min.json` and `mods.min.json` exports from [RePoE](https://repoe-fork.github.io/).
 
 ```powershell
-python .\src\make_catalog.py 'C:\Fixer\Resources' .\catalog.json --base-items .\base_items.min.json --mods .\mods.min.json
+python .\tools\catalog\make_catalog.py 'C:\Fixer\Resources' .\Plugins\ItemHighlighter\catalog.json --base-items .\base_items.min.json --mods .\mods.min.json
 ```

@@ -5,15 +5,19 @@
 
 namespace items {
 inline constexpr int npcShopId = PSDK_INVENTORY_ID_NPC_SHOP;
+
 struct Box {
     float x, y, w, h;
 };
+
 enum Scope { Bag, Stash, Shop, Other };
+
 inline void lowerAscii(std::string& value) {
     for (char& ch : value)
         if (ch >= 'A' && ch <= 'Z')
             ch += 'a' - 'A';
 }
+
 inline Scope scopeOf(int id, std::string name, bool stashOpen, bool externalGrid) {
     lowerAscii(name);
     if (PluginSDK::IsMerchantTabInventoryId(id) || name == "merchanttab")
@@ -31,6 +35,7 @@ inline Scope scopeOf(int id, std::string name, bool stashOpen, bool externalGrid
         return Stash;
     return Other;
 }
+
 inline std::optional<Box> itemBox(const PluginSDK::Inventory& inv, const PluginSDK::InventoryItem& it,
                                   float w, float h) {
     Box b{};
@@ -57,6 +62,7 @@ inline std::optional<Box> itemBox(const PluginSDK::Inventory& inv, const PluginS
         return {};
     return b;
 }
+
 struct ItemDetails {
     int rarity = -1;
     bool identified = false;
@@ -66,11 +72,13 @@ struct ItemDetails {
     std::string uniqueName;
     bool operator==(const ItemDetails&) const = default;
 };
+
 struct ItemSkill {
     std::string id;
     int level;
     auto operator<=>(const ItemSkill&) const = default;
 };
+
 inline std::optional<std::vector<ItemSkill>> readSkills(const PluginSDK::Context& ctx, uintptr_t address) {
     auto result = ctx.Inventory.ReadItemGrantedSkills(address);
     if (!result.Supported || result.Status < 0)
@@ -87,6 +95,7 @@ inline std::optional<std::vector<ItemSkill>> readSkills(const PluginSDK::Context
     std::sort(skills.begin(), skills.end());
     return skills;
 }
+
 inline bool matchesSkill(const Rule& rule, const Catalog& catalog, const std::vector<ItemSkill>& skills) {
     const auto& wanted = catalog.canonicalSkill(rule.grantedSkill);
     return std::any_of(skills.begin(), skills.end(), [&](const ItemSkill& skill) {
@@ -94,16 +103,16 @@ inline bool matchesSkill(const Rule& rule, const Catalog& catalog, const std::ve
                (!rule.minGrantedSkillLevel || skill.level >= rule.minGrantedSkillLevel);
     });
 }
+
 inline bool sameShop(const PluginSDK::Inventory& a, const PluginSDK::Inventory& b) {
     auto grid = [](const PluginSDK::Inventory& inv) {
         return std::tie(inv.InventoryId, inv.TotalBoxesX, inv.TotalBoxesY, inv.Grid.Valid,
                         inv.Grid.GridScreenX, inv.Grid.GridScreenY, inv.Grid.CellSize);
     };
     auto slot = [](const PluginSDK::InventoryItem& it) {
-        return std::tie(it.Address, it.Path, it.BaseTypeName, it.UniqueName, it.Rarity, it.StackCount, it.IsIdentified,
-                        it.ItemLevel, it.IsCorrupted, it.CraftedModCount,
-                        it.SlotX, it.SlotY, it.Width, it.Height, it.ScreenValid, it.ScreenX, it.ScreenY,
-                        it.ScreenW, it.ScreenH);
+        return std::tie(it.Address, it.Path, it.BaseTypeName, it.UniqueName, it.Rarity, it.StackCount,
+                        it.IsIdentified, it.ItemLevel, it.IsCorrupted, it.CraftedModCount, it.SlotX, it.SlotY,
+                        it.Width, it.Height, it.ScreenValid, it.ScreenX, it.ScreenY, it.ScreenW, it.ScreenH);
     };
     return grid(a) == grid(b) && a.Items.size() == b.Items.size() &&
            std::is_permutation(a.Items.begin(), a.Items.end(), b.Items.begin(), b.Items.end(),
@@ -113,10 +122,12 @@ inline bool sameShop(const PluginSDK::Inventory& a, const PluginSDK::Inventory& 
 struct ShopRead {
     PluginSDK::Inventory stock;
     uint64_t stamp = 0;
+
     bool published() const {
         return stock.InventoryId == npcShopId;
     }
 };
+
 inline ShopRead readShop(const PluginSDK::Context& ctx, uint64_t area) {
     auto snap = ctx.Inventory.ReadSnapshot(npcShopId);
     if (snap.Ready) {
@@ -138,7 +149,8 @@ inline ShopRead readShop(const PluginSDK::Context& ctx, uint64_t area) {
     return {std::move(stock)};
 }
 
-inline std::optional<bool> itemCorruption(const PluginSDK::InventoryItem& item, const PluginSDK::ItemMods& mods) {
+inline std::optional<bool> itemCorruption(const PluginSDK::InventoryItem& item,
+                                          const PluginSDK::ItemMods& mods) {
     if (mods.Valid)
         return mods.IsCorrupted;
     return item.IsCorrupted ? std::optional<bool>{true} : std::nullopt;
@@ -154,7 +166,8 @@ inline ItemDetails readDetails(const PluginSDK::Context& ctx, const PluginSDK::I
     result.itemLevel = mods.ItemLevel;
     result.identified = item.IsIdentified || mods.IsIdentified;
     if (result.rarity == 3)
-        result.uniqueName = item.UniqueName.empty() ? ctx.Inventory.ReadItemUniqueName(item.Address) : item.UniqueName;
+        result.uniqueName =
+            item.UniqueName.empty() ? ctx.Inventory.ReadItemUniqueName(item.Address) : item.UniqueName;
     result.rolls.reserve(mods.ExplicitMods.size() + mods.ImplicitMods.size() + mods.EnchantMods.size() +
                          mods.HellscapeMods.size() + mods.CrucibleMods.size());
     for (auto list : {&mods.ExplicitMods, &mods.ImplicitMods, &mods.EnchantMods, &mods.HellscapeMods,

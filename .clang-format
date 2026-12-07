@@ -7,3 +7,5 @@ AllowShortIfStatementsOnASingleLine: Never
 AllowShortLoopsOnASingleLine: false
 PointerAlignment: Left
 SortIncludes: Never
+FixNamespaceComments: false
+SeparateDefinitionBlocks: Always

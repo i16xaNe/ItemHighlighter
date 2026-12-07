@@ -1,5 +1,8 @@
 /build/
 /config/
+/.vs/
+/diagnostics/
+*.vcxproj.user
 *.dll
 *.obj
 *.pdb

@@ -21,10 +21,12 @@ struct ModType {
     std::set<int> tiers;
     std::string primaryStat;
     std::unordered_map<std::string, std::set<int>> byAffix;
+
     struct Range {
         int tier;
         std::vector<std::array<float, 2>> limits;
     };
+
     std::vector<Range> ranges;
     int generation = 0;
     int values = 1;
@@ -39,6 +41,7 @@ struct ModType {
     std::array<float, 2> divisors{1, 1};
     std::array<int, 2> precision{2, 2};
 };
+
 struct Category {
     bool hasImplicits = false;
     std::string ru;
@@ -54,6 +57,7 @@ struct Category {
     std::set<std::string> desecratedIds;
     std::set<uint32_t> desecratedHashes;
 };
+
 struct Catalog {
     struct BaseDetails {
         int sprite, level;
@@ -61,6 +65,7 @@ struct Catalog {
         Text stats;
         int defence = 0;
     };
+
     struct UniqueItem {
         Text name, description, details;
         int sprite = -1;
@@ -72,8 +77,10 @@ struct Catalog {
             return !itemName.empty() && bases.contains(path) && (itemName == name[0] || itemName == name[1]);
         }
     };
+
     std::map<std::string, UniqueItem> uniques;
     std::map<std::string, std::string> renamedVariants;
+
     void migrateVariants(Rule& rule) const {
         auto canonical = [&](const std::string& key) -> std::string {
             auto it = renamedVariants.find(key);
@@ -97,35 +104,42 @@ struct Catalog {
             criterion.members = std::move(members);
         }
     }
+
     const UniqueItem* selectedUnique(const Rule& rule) const {
         if (rule.rarity != 3 || rule.uniqueItem.empty())
             return nullptr;
         auto found = uniques.find(rule.uniqueItem);
         return found == uniques.end() ? nullptr : &found->second;
     }
+
     const Category& modifiersFor(const Rule& rule, const Category& fallback) const {
         auto unique = selectedUnique(rule);
         return unique ? unique->modifiers : fallback;
     }
+
     bool offersUnique(const UniqueItem& unique, const Rule& rule) const {
         const auto& category = categories.at(rule.category);
         return std::any_of(unique.bases.begin(), unique.bases.end(), [&](const auto& path) {
             return category.bases.contains(path) && (rule.bases.empty() || rule.bases.contains(path));
         });
     }
+
     std::unordered_map<std::string, BaseDetails> baseDetails;
     std::map<std::string, Text> grantedSkills;
     std::unordered_map<std::string, int> skillSprites;
     std::unordered_map<std::string, std::string> skillAliases;
     std::unordered_map<std::string, std::set<std::string>> skillsByBase;
+
     const std::string& canonicalSkill(const std::string& id) const {
         auto alias = skillAliases.find(id);
         return alias == skillAliases.end() ? id : alias->second;
     }
+
     int skillSprite(const std::string& id) const {
         auto sprite = skillSprites.find(canonicalSkill(id));
         return sprite == skillSprites.end() ? -1 : sprite->second;
     }
+
     std::map<std::string, Category> categories;
     std::unordered_map<std::string, std::string> categoryOfBase;
     std::unordered_map<std::string, std::string> categoryByFolder;
@@ -142,7 +156,8 @@ struct Catalog {
         else
             for (const auto& path : (rule.bases.empty() ? unique->bases : rule.bases)) {
                 auto it = poolByBase.find(path);
-                if (it != poolByBase.end() && category.bases.contains(path) && (!unique || unique->bases.contains(path)))
+                if (it != poolByBase.end() && category.bases.contains(path) &&
+                    (!unique || unique->bases.contains(path)))
                     pools.insert(it->second);
             }
         std::set<std::string> result;
@@ -186,8 +201,9 @@ struct Catalog {
         if (file.contains("baseDetails"))
             for (const auto& [id, row] : file.at("baseDetails").items())
                 result.baseDetails.emplace(id, BaseDetails{row.at(0).get<int>(), row.at(1).get<int>(),
-                                           row.at(2).get<Text>(), row.size() > 3 ? row.at(3).get<Text>() : Text{},
-                                           row.size() > 4 ? row.at(4).get<int>() : 0});
+                                                           row.at(2).get<Text>(),
+                                                           row.size() > 3 ? row.at(3).get<Text>() : Text{},
+                                                           row.size() > 4 ? row.at(4).get<int>() : 0});
         for (auto& [key, data] : file.at("categories").items()) {
             auto& category = result.categories[key];
             data.at("ru").get_to(category.ru);
@@ -229,7 +245,8 @@ struct Catalog {
                     def.at("precision").get_to(mod.precision);
                 mod.icon = def.value("icon", def.value("abyss", false) ? "abyss" : "");
                 mod.valueOffset = std::clamp(def.value("valueOffset", 0), 0, 1);
-                mod.values = std::clamp(def.value("values", static_cast<int>(def.at("stats").size())), 0, 2 - mod.valueOffset);
+                mod.values = std::clamp(def.value("values", static_cast<int>(def.at("stats").size())), 0,
+                                        2 - mod.valueOffset);
                 auto affix = def.value("affix", "");
                 mod.generation = affix == "implicit" ? implicitGroup : affix == "prefix" ? 1 : 2;
                 category.hasImplicits |= mod.generation == implicitGroup;
@@ -347,7 +364,8 @@ struct Catalog {
                     const auto& baseMods = result.categories.at(result.categoryOfBase.at(base)).mods;
                     for (const auto& key : result.modPools[pool->second]) {
                         const auto& def = baseMods.at(key);
-                        if (def.generation != implicitGroup || !item.modifiers.mods.try_emplace(key, def).second)
+                        if (def.generation != implicitGroup ||
+                            !item.modifiers.mods.try_emplace(key, def).second)
                             continue;
                         item.modifiers.hasImplicits = true;
                         if (!def.primaryStat.empty())
@@ -374,7 +392,8 @@ struct Catalog {
                         mod.divisors[i] = units[i].get<float>();
                     if (row.contains("variants"))
                         for (const auto& [value, label] : row.at("variants").items()) {
-                            auto& variant = item.modifiers.mods.emplace("unique/" + id + "/" + value, mod).first->second;
+                            auto& variant =
+                                item.modifiers.mods.emplace("unique/" + id + "/" + value, mod).first->second;
                             variant.requiredFirstValue = std::stoi(value);
                             label.get_to(variant.text);
                         }
