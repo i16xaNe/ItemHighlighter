@@ -37,6 +37,7 @@ struct ModType {
     bool corrupted = false;
     bool explicitOnly = false;
     std::array<float, 2> divisors{1, 1};
+    std::array<int, 2> precision{2, 2};
 };
 struct Category {
     bool hasImplicits = false;
@@ -224,6 +225,8 @@ struct Catalog {
                 mod.explicitOnly = def.value("explicitOnly", false);
                 if (def.contains("divisors"))
                     def.at("divisors").get_to(mod.divisors);
+                if (def.contains("precision"))
+                    def.at("precision").get_to(mod.precision);
                 mod.icon = def.value("icon", def.value("abyss", false) ? "abyss" : "");
                 mod.valueOffset = std::clamp(def.value("valueOffset", 0), 0, 1);
                 mod.values = std::clamp(def.value("values", static_cast<int>(def.at("stats").size())), 0, 2 - mod.valueOffset);

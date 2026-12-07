@@ -27,7 +27,10 @@ inline bool fits(const ModType::Range& range, const Roll& roll) {
 }
 inline float displayStatValue(const ModType& type, float value, int component) {
     float divisor = type.divisors.at(component);
-    return divisor == 1 ? value : std::round(value / divisor * 100.f) / 100.f;
+    if (divisor == 1)
+        return value;
+    const float scale = type.precision.at(component) == 1 ? 10.f : 100.f;
+    return std::round(value / divisor * scale) / scale;
 }
 inline float displayRollValue(const ModType& type, const Roll& roll, int component) {
     return displayStatValue(type, roll.values.at(component + type.valueOffset), component);

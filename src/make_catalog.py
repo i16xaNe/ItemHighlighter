@@ -139,13 +139,62 @@ def desecrated_label(mod, templates):
 
 DISPLAY_DIVISORS = {
     "base_life_regeneration_rate_per_minute": 60, "generate_x_charges_for_any_flask_per_minute": 60,
+    "allies_in_presence_life_regeneration_rate_per_minute": 60,
     "melee_range_+": 10,
     "local_flask_gain_X_charges_every_minute": 60, "map_player_dodge_roll_base_travel_distance": 10,
     "generate_x_charges_for_charms_per_minute": 60, "generate_x_charges_for_life_flasks_per_minute": 60,
     "generate_x_charges_for_mana_flasks_per_minute": 60, "life_regeneration_rate_per_minute_%": 60,
     "base_thorns_critical_strike_chance": 100, "fire_spell_additional_critical_strike_chance_permyriad": 100,
+    "base_life_leech_from_physical_attack_damage_permyriad": 100,
+    "base_mana_leech_from_physical_attack_damage_permyriad": 100,
+    "local_life_leech_from_physical_damage_permyriad": 100,
+    "local_mana_leech_from_physical_damage_permyriad": 100,
+    "local_critical_strike_chance": 100,
+    "map_ritual_offered_rewards_from_rerolls_have_permyriad_chance_to_cost_no_tribute": 100,
+    "map_player_death_mark_on_rare_unique_kill_ms": 1000, "rage_loss_delay_ms_+": 1000,
     "dodge_roll_base_travel_distance": 10,
 }
+
+ONE_DECIMAL_ROLLS = {
+    "base_life_regeneration_rate_per_minute", "allies_in_presence_life_regeneration_rate_per_minute",
+    "dodge_roll_base_travel_distance", "map_player_dodge_roll_base_travel_distance", "melee_range_+",
+}
+
+
+def negative_display_stats(resources):
+    result = set()
+    for path in (resources / "autocraft/descriptions").glob("*stat_descriptions.csd"):
+        for block in path.read_text(encoding="utf-16").split("description\n")[1:]:
+            header, _, body = block.strip().partition("\n")
+            stats = header.split()[1:]
+            for line in body.split('lang "', 1)[0].splitlines():
+                for position in re.findall(r"\bnegate\s+(\d+)", line.rpartition('"')[2]):
+                    index = int(position) - 1
+                    if 0 <= index < len(stats):
+                        result.add(stats[index])
+    return result
+
+
+def add_display_units(categories, negate):
+    for category in categories.values():
+        for block in category["mods"].values():
+            offset = block.get("valueOffset", 0)
+            divisors = list(block.get("divisors", (1, 1)))
+            precision = [2, 2]
+            for component, stat in enumerate(block["stats"][offset:2]):
+                index = offset + component
+                ranges = [row[3][index] for row in block["tiers"].values()
+                          if len(row) > 3 and index < len(row[3]) and len(row[3][index]) == 2]
+                if stat in negate and ranges and all(pair[1] is not None and pair[1] < 0 for pair in ranges):
+                    divisors[component] = -abs(divisors[component])
+                divisors[component] = (-1 if divisors[component] < 0 else 1) * DISPLAY_DIVISORS.get(
+                    stat, abs(divisors[component]))
+                if stat in ONE_DECIMAL_ROLLS:
+                    precision[component] = 1
+            if divisors != [1, 1]:
+                block["divisors"] = divisors
+            if precision != [2, 2]:
+                block["precision"] = precision
 
 
 def add_desecrated_gear(entry, items, mod_tags, gear_mods, templates, affix_names, category):
@@ -486,6 +535,7 @@ def generate(resources, base_items, mod_export):
                                  ["\n".join(locale) for locale in lines], base_stats(item, mods)]
         if cat in DEFENCE_CATEGORIES:
             entry["defences"] = {base: defence_mask(items[base]) for base in entry["bases"]}
+        base_tags = {frozenset(items[base]["tags"]) for base in entry["bases"]}
         mod_tags = {}
         for section in ("prefixes", "suffixes", "essenceOnlyPrefixes", "essenceOnlySuffixes", "runePrefixes", "runeSuffixes"):
             for mod in data.get(section, []):
@@ -497,6 +547,11 @@ def generate(resources, base_items, mod_export):
                 if mod.get("runeTag"):
                     tags.add(mod["runeTag"])
                 rows = mod["tiers"]
+                if section in ("prefixes", "suffixes"):
+                    rows = [t for t in rows if any(can_spawn(mods[t["id"]], base | tags) for base in base_tags)]
+                    if not rows:
+                        continue
+                tiers = {rank: i for i, rank in enumerate(sorted({t["tier"] for t in rows}), 1)}
                 translated = next((local["mods"][str(t["hash32"])]["text"] for t in rows if str(t["hash32"]) in local["mods"]), RU_FALLBACK.get(mod["text"], mod["text"]))
                 text = [mod["text"], translated]
                 if mod.get("rune"):
@@ -505,7 +560,8 @@ def generate(resources, base_items, mod_export):
                 block = entry["mods"].setdefault(key, {"text": text, "tiers": {}, "stats": mod["statKeys"], "affix": mod["affix"]})
                 for t in rows:
                     names_for_tier = [t.get("name", "")] + list(local["affixes"].get(str(t["hash32"]), []))
-                    block["tiers"][t["id"]] = [t["tier"], t["hash32"], names_for_tier, t.get("values", [])[:2]]
+                    tier = tiers[t["tier"]] if section in ("prefixes", "suffixes") else t["tier"]
+                    block["tiers"][t["id"]] = [tier, t["hash32"], names_for_tier, t.get("values", [])[:2]]
         if cat == "Waystones":
             for block in entry["mods"].values():
                 families = {tier_id.rstrip("0123456789") for tier_id in block["tiers"]}
@@ -544,6 +600,7 @@ def generate(resources, base_items, mod_export):
         if defence:
             detail.append(defence)
     add_item_implicits(result["categories"], items, mods, resources, equipment_icons)
+    add_display_units(result["categories"], negative_display_stats(resources))
     add_granted_skills(result, items, en, ru)
     result["uniqueItems"] = read(Path(__file__).with_name("unique_items.json"))
     return result
