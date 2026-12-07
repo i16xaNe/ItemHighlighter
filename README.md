@@ -1,44 +1,58 @@
 # Item Highlighter
 
-Item Highlighter is a Windows x64 plugin for PoE 2 Fixer. It highlights items that match your active profile in the inventory, stash, and vendor windows. It supports English and Russian in the game and settings.
+Current version **1.4.4** · [Release history](https://github.com/i16xaNe/ItemHighlighter/releases)
 
-Set rarity to **Unique** to choose a named item and filter its rolls. The catalog pairs [PoE2DB unique items](https://poe2db.tw/us/Unique_item) with modifier IDs from [RePoE](https://repoe-fork.github.io/).
-
-On Fixer 395 or newer, **Granted skill** filters by the skill an item grants. Set a minimum base skill level up to 20, or leave it at 0 to ignore the level. Skill icons are from [PoE2DB](https://poe2db.tw/us/Skill_Gems).
+Item Highlighter draws a coloured border around matching items in your inventory, the open stash tab and the active **Buy or Sell** tab at an NPC vendor. You can scan a whole tab without hovering over each item. The plugin supports English and Russian.
 
 ## Install
 
-In Fixer, open **Plugins → Plugin Manager → Add from GitHub**, paste `https://github.com/i16xaNe/ItemHighlighter`, and click **Add**. For a manual install, close Fixer and extract [ItemHighlighter.zip](https://github.com/i16xaNe/ItemHighlighter/releases/latest/download/ItemHighlighter.zip) into the Fixer folder. Profiles are stored in `Plugins\ItemHighlighter\config\profiles.json`.
+1. In Fixer, open **Plugins → Plugin Manager → Add from GitHub**.
+2. Paste `https://github.com/i16xaNe/ItemHighlighter` and click **Add**.
+3. Enable **Item Highlighter**. Plugin Manager also handles updates.
 
-## Build
+For a manual install, close Fixer and download [ItemHighlighter.zip](https://github.com/i16xaNe/ItemHighlighter/releases/latest/download/ItemHighlighter.zip). Open the `Plugins` folder inside the ZIP and copy `ItemHighlighter` into your `Fixer\Plugins` folder. Restart Fixer and enable the plugin.
 
-Use the x64 Developer PowerShell for Visual Studio 2022 with MSVC and the Windows SDK. Pass a `POEFixer` folder from the [Fixer SDK example](https://github.com/POEFixer/ExamplePlugin) with SDK headers from Fixer 395 or newer and the matching ImGui sources.
+## Your first rule
+
+A new profile starts empty. To find boots with movement speed, create this rule.
+
+1. Open **Rules → + Add rule** and set **Item type** to **Boots**.
+2. Under **Prefixes**, add the movement speed modifier and set its role to **Required**.
+3. Set **Minimum required** to **1**. Choose **T3** to match T3, T2 and T1, or leave the tier at **Any** to match every tier.
+4. Open **Display** and choose where the profile applies. Matching boots get the rule’s main colour.
+
+## Rule settings
+
+- **Item filters** — choose an item type, bases, rarity and corruption status. For crafting, set the minimum number of free prefixes or suffixes. On supported equipment, you can also filter by item level and character level.
+- **Modifiers** — choose prefixes, suffixes or implicits and set a minimum tier or roll where available. **Minimum required** controls whether an item qualifies. **Minimum additional** controls when it gets the second colour. A Vaal Orb icon marks corrupted implicits.
+- **Unique items** — select **Unique** rarity and a named item to see its modifiers. On supported jewels you can select the specific passive or skill you want.
+- **Granted skills** — on Fixer **395 or newer**, you can filter an item by the skill it grants. Set a minimum base skill level from 1 to 20, or leave it at 0 to accept any level of that skill.
+- **Waystones** — choose the tiers you want and mark dangerous modifiers. When the configured number of dangerous mods matches, the warning colour takes priority.
+- **Best item** — mark the best visible match for a rule with a star. Choose modifiers or groups to compare by value or tier. If two items tie, the next criterion decides.
+
+Each profile can hold several rules. In **Display**, adjust fill and border transparency separately or switch the menu language. Profiles are saved in `Plugins\ItemHighlighter\config\profiles.json`.
+
+## Build from source
+
+1. Install Visual Studio 2022 with **Desktop development with C++**, MSVC v143 and a Windows SDK.
+2. Prepare a `POEFixer` SDK directory containing `plugin_sdk\` and `imgui\`. Use Fixer 395 or newer headers and the matching ImGui sources. See the [Fixer SDK example](https://github.com/POEFixer/ExamplePlugin).
+3. From an x64 Developer PowerShell, run the following command at the repository root.
 
 ```powershell
 .\build.ps1 -Sdk 'C:\SDK\ExamplePlugin\POEFixer'
 ```
 
-The script writes the DLL and catalog to `build/<plugin-version>/`. Use `-Out` to choose another folder.
+The build writes `ItemHighlighter.dll` and `catalog.json` to `build\1.4.4\`. To build in Visual Studio, set `FixerSdk` to your SDK directory or place the SDK at `POEFixer\` in the repository root. Open `ItemHighlighter.sln` and build **Release | x64**. The output is in `build\vs\`.
 
-To build in Visual Studio 2022, set the `FixerSdk` environment variable to the same SDK folder before opening `ItemHighlighter.sln`. Alternatively, place the SDK in `POEFixer/` at the repository root. Build **Release | x64** to write the DLL and catalog to `build/vs/`.
+<details>
+<summary>Updating the item catalog</summary>
 
-## Project layout
-
-The plugin lives in `Plugins/ItemHighlighter/`.
-
-| Path | Contents |
-| --- | --- |
-| `ItemHighlighter.cpp` | Fixer plugin registration |
-| `src/` | Plugin lifecycle, saved profiles, catalog loading and rule matching |
-| `src/game/` | Inventory reads and scanning for matching items |
-| `src/ui/` | Settings, rule editors and the in-game overlay |
-| `resources/icons/` | Artwork grouped by item type, equipment modifier, waystone and tablet, plus shared sprite sheets |
-| `lib/` | Third-party JSON library |
-
-The catalog generator and its inputs live in `tools/catalog/` at the repository root.
-
-To regenerate the bundled catalog, use Fixer's resources with the Russian text pack and the PoE 2 `base_items.min.json` and `mods.min.json` exports from [RePoE](https://repoe-fork.github.io/). The generator uses English names from Fixer when its English text pack is available and from RePoE otherwise.
+The catalog is bundled with the plugin. To regenerate it, use Fixer’s Russian text pack and the PoE 2 `base_items.min.json` and `mods.min.json` exports from [RePoE](https://repoe-fork.github.io/). The generator uses Fixer’s English base names when the English text pack is installed and RePoE’s names otherwise.
 
 ```powershell
 python .\tools\catalog\make_catalog.py 'C:\Fixer\Resources' .\Plugins\ItemHighlighter\catalog.json --base-items .\base_items.min.json --mods .\mods.min.json
 ```
+
+Unique item data and skill artwork come from [PoE2DB](https://poe2db.tw/us/).
+
+</details>
