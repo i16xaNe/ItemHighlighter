@@ -1,6 +1,7 @@
 #include "Highlighter.h"
-#include "Overlay.h"
+#include "ItemIcons.h"
 #include "RuleColor.h"
+#include <limits>
 
 namespace items {
 namespace {

@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $writer = [IO.StreamWriter]::new($Output)
 try {
-    $entries = foreach ($file in (Get-ChildItem -LiteralPath $Directory -Filter '*.png' | Sort-Object Name)) {
+    $entries = foreach ($file in (Get-ChildItem -LiteralPath $Directory -File -Recurse -Filter '*.png' | Sort-Object Name)) {
         $name = $file.BaseName
         $bitmap = [Drawing.Bitmap]::new($file.FullName)
         try {

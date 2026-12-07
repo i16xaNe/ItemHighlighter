@@ -24,14 +24,20 @@ To build in Visual Studio 2022, set the `FixerSdk` environment variable to the s
 
 ## Project layout
 
-- `Plugins/ItemHighlighter/ItemHighlighter.cpp` registers the plugin with Fixer.
-- `Plugins/ItemHighlighter/src/` contains the plugin lifecycle, profiles, item catalog and rule matching.
-- `src/game/` inside the plugin reads inventory data and applies rules to visible items.
-- `src/ui/` inside the plugin draws the overlay, settings, pickers and rule editors.
-- `Plugins/ItemHighlighter/resources/icons/` holds the artwork embedded in the DLL. Third-party headers live in `Plugins/ItemHighlighter/lib/`.
-- `tools/catalog/` contains the generator and its input data.
+The plugin lives in `Plugins/ItemHighlighter/`.
 
-To regenerate the bundled catalog, use Fixer's resources and the PoE 2 `base_items.min.json` and `mods.min.json` exports from [RePoE](https://repoe-fork.github.io/).
+| Path | Contents |
+| --- | --- |
+| `ItemHighlighter.cpp` | Fixer plugin registration |
+| `src/` | Plugin lifecycle, saved profiles, catalog loading and rule matching |
+| `src/game/` | Inventory reads and scanning for matching items |
+| `src/ui/` | Settings, rule editors and the in-game overlay |
+| `resources/icons/` | Artwork grouped by item type, equipment modifier, waystone and tablet, plus shared sprite sheets |
+| `lib/` | Third-party JSON library |
+
+The catalog generator and its inputs live in `tools/catalog/` at the repository root.
+
+To regenerate the bundled catalog, use Fixer's resources with the Russian text pack and the PoE 2 `base_items.min.json` and `mods.min.json` exports from [RePoE](https://repoe-fork.github.io/). The generator uses English names from Fixer when its English text pack is available and from RePoE otherwise.
 
 ```powershell
 python .\tools\catalog\make_catalog.py 'C:\Fixer\Resources' .\Plugins\ItemHighlighter\catalog.json --base-items .\base_items.min.json --mods .\mods.min.json

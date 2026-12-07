@@ -1,6 +1,5 @@
 #include "Highlighter.h"
 #include "ItemIcons.h"
-#include "Utf8.h"
 #include "imgui/imgui_internal.h"
 #include <charconv>
 
@@ -93,6 +92,15 @@ const ModifierSection* modifierSection(const ModType& mod) {
 
 namespace {
 
+std::wstring toWideString(const std::string& value) {
+    if (value.empty())
+        return {};
+    int n = MultiByteToWideChar(CP_UTF8, 0, value.data(), static_cast<int>(value.size()), nullptr, 0);
+    std::wstring result(n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, value.data(), static_cast<int>(value.size()), result.data(), n);
+    return result;
+}
+
 int waystoneTier(std::string_view path) {
     constexpr std::string_view prefix = "Metadata/Items/Maps/MapKeyTier";
     if (!path.starts_with(prefix))
@@ -121,7 +129,7 @@ const std::string& previewBase(const Rule& rule) {
 void sortChoices(std::vector<Choice>& options, bool russian) {
     std::unordered_map<std::string, std::wstring> labels;
     for (const auto& option : options)
-        labels.emplace(option.id, wide(option.label));
+        labels.emplace(option.id, toWideString(option.label));
     const auto* locale = russian ? L"ru-RU" : L"en-US";
     std::sort(options.begin(), options.end(), [&](const Choice& a, const Choice& b) {
         if (a.section != b.section)
@@ -138,7 +146,7 @@ namespace {
 bool contains(const std::string& value, const std::wstring& query) {
     if (query.empty())
         return true;
-    auto label = wide(value);
+    auto label = toWideString(value);
     return !label.empty() &&
            FindNLSStringEx(LOCALE_NAME_INVARIANT, FIND_FROMSTART | NORM_IGNORECASE, label.data(),
                            static_cast<int>(label.size()), query.data(), static_cast<int>(query.size()),
@@ -270,7 +278,7 @@ void Highlighter::chooseBases(Rule& r, const Category& c) {
     }
     if (resetScroll || ImGui::IsWindowAppearing())
         ImGui::SetScrollY(0);
-    auto query = wide(search);
+    auto query = toWideString(search);
     const auto& options = basePicker.options;
     auto drawBase = [&](const Choice& opt) {
         bool selected = r.bases.contains(opt.id);
@@ -402,7 +410,7 @@ bool Highlighter::select(const char* id, const std::string& preview, std::string
         }
         ImGui::SetNextItemWidth(-1);
         bool resetScroll = PluginUi::InputString("##search", tr("Search...", "Поиск..."), search);
-        auto query = wide(search);
+        auto query = toWideString(search);
         const auto& style = ImGui::GetStyle();
         const float room =
             std::max(1.f, maxHeight - ImGui::GetFrameHeightWithSpacing() - 2 * style.WindowPadding.y);

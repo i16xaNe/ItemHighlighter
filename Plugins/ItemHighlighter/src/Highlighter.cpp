@@ -1,4 +1,5 @@
 #include "Highlighter.h"
+#include <fstream>
 
 namespace items {
 

@@ -7,6 +7,9 @@
     <Filter Include="lib" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="src\Catalog.cpp"><Filter>src</Filter></ClCompile>
+    <ClCompile Include="src\Rules.cpp"><Filter>src</Filter></ClCompile>
+    <ClCompile Include="src\game\Scanner.cpp"><Filter>src\game</Filter></ClCompile>
     <ClCompile Include="src\Highlighter.cpp"><Filter>src</Filter></ClCompile>
     <ClInclude Include="src\Catalog.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="src\Highlighter.h"><Filter>src</Filter></ClInclude>
@@ -22,9 +25,7 @@
     <ClCompile Include="src\ui\Settings.cpp"><Filter>src\ui</Filter></ClCompile>
     <ClInclude Include="src\ui\ItemIcons.h"><Filter>src\ui</Filter></ClInclude>
     <ClInclude Include="src\ui\ItemPicker.h"><Filter>src\ui</Filter></ClInclude>
-    <ClInclude Include="src\ui\Overlay.h"><Filter>src\ui</Filter></ClInclude>
     <ClInclude Include="src\ui\RuleColor.h"><Filter>src\ui</Filter></ClInclude>
-    <ClInclude Include="src\ui\Utf8.h"><Filter>src\ui</Filter></ClInclude>
     <ClInclude Include="lib\nlohmann\json.hpp"><Filter>lib</Filter></ClInclude>
   </ItemGroup>
 </Project>

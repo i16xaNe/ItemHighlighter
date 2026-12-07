@@ -1,19 +1,8 @@
 #include "Highlighter.h"
-#include "Overlay.h"
+#include "ItemIcons.h"
 #include "RuleColor.h"
 
 namespace items {
-
-void drawStar(ImDrawList* dl, ImVec2 center, float radius) {
-    ImVec2 points[10];
-    for (int i = 0; i < 10; ++i) {
-        float angle = (i - 2.5f) * 0.62831853f;
-        float r = (i % 2 == 0) ? radius : radius * .46f;
-        points[i] = {center.x + r * std::cos(angle), center.y + r * std::sin(angle)};
-    }
-    dl->AddCircleFilled(center, radius + 1, IM_COL32(23, 20, 16, 215));
-    dl->AddConcavePolyFilled(points, 10, IM_COL32(255, 209, 71, 255));
-}
 
 void Highlighter::DrawUI() {
     if (!loaded || !ctx()->ImGuiContext)

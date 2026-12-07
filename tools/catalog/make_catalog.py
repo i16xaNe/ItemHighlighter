@@ -483,14 +483,19 @@ def add_granted_skills(result, items, en, ru):
 
 def generate(resources, base_items, mod_export):
     folder = resources / "mod_categories"
-    waystone_icons = {path.stem for path in (Path(__file__).resolve().parents[2] / "Plugins/ItemHighlighter/resources/icons").glob("Map*.png")}
+    icon_dir = Path(__file__).resolve().parents[2] / "Plugins/ItemHighlighter/resources/icons"
+    waystone_icons = {path.stem for path in (icon_dir / "waystones").glob("Map*.png")}
     equipment_icons = {stat: icon for icon, stats in read(Path(__file__).with_name("equipment_icons.json")).items()
                        for stat in stats}
     local = read(resources / "autocraft/i18n/ru.json")
     index = read(folder / "base_index.min.json")
-    en, ru = names(resources, "en"), names(resources, "ru")
-    result = {"format": 2, "categories": {}}
     items, mods = read(base_items), read(mod_export)
+    if (resources / "text/en/catalog.json").is_file():
+        en = names(resources, "en")
+    else:
+        en = {path: item["name"] for path, item in items.items() if item.get("name")}
+    ru = names(resources, "ru")
+    result = {"format": 2, "categories": {}}
     gear_mods = {key: mod for key, mod in mods.items() if mod["domain"] == "desecrated"
                  and mod["generation_type"] in ("prefix", "suffix") and not key.startswith("Map")
                  and mod.get("text")}

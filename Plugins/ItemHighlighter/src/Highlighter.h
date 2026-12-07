@@ -8,6 +8,16 @@
 
 namespace items {
 class Highlighter : public PluginSDK::Plugin {
+  public:
+    const char* GetName() const override;
+    bool WantsOverlay() const override;
+    void OnEnable(bool) override;
+    void OnDisable() override;
+    void SaveSettings() override;
+    void DrawUI() override;
+    void DrawSettings() override;
+
+  private:
     Catalog catalog;
     Settings settings;
     Scanner scanner;
@@ -90,14 +100,5 @@ class Highlighter : public PluginSDK::Plugin {
     }
 
     virtual void drawExtraSettingsTabs(const Profile&, int) {}
-
-  public:
-    const char* GetName() const override;
-    bool WantsOverlay() const override;
-    void OnEnable(bool) override;
-    void OnDisable() override;
-    void SaveSettings() override;
-    void DrawUI() override;
-    void DrawSettings() override;
 };
 }
