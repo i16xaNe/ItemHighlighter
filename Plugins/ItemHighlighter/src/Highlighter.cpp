@@ -31,7 +31,8 @@ void Highlighter::OnEnable(bool) {
         ctx()->Log.Error("Item Highlighter: catalog.json missing or unreadable");
         return;
     }
-    settings = Settings::example(ru);
+    settings = {};
+    settings.profiles.push_back(Profile{tr("Default", "Основной")});
     try {
         if (fs::exists(profilesPath())) {
             std::ifstream in(profilesPath());

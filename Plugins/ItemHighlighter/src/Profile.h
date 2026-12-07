@@ -161,17 +161,6 @@ struct Settings {
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Settings, version, active, language, profiles,
                                                 fillTransparency, borderTransparency)
 
-    static Settings example(bool ru) {
-        Rule boots;
-        boots.category = "Boots";
-        boots.level = 85;
-        boots.minRequired = 2;
-        boots.conditions = {
-            {"2820036dfd3555722e49", 2}, {"422fc325c9dfed8751c9", 1, true, 100}, {"fd89623805956aeacfcd"}};
-        boots.conditions.back().role = ModRole::Additional;
-        return {2, 0, 0, {{ru ? "Эндгейм" : "Endgame", {boots}}}};
-    }
-
     void validate() {
         if ((version != 1 && version != 2) || profiles.empty())
             throw std::runtime_error("invalid settings");
