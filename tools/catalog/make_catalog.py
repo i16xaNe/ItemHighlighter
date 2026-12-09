@@ -1,4 +1,8 @@
-"""Build the bilingual lookup file from the installed Fixer's Resources (read only)."""
+"""Build the bilingual catalog from read-only Fixer resources and RePoE exports.
+
+Fixer's tables supply the modifier lists and tier numbers for each item class.
+The previous catalog can supply Russian labels when AutoCraft translations are absent.
+"""
 import argparse
 import hashlib
 import json
