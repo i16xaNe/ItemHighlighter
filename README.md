@@ -1,6 +1,6 @@
 # Item Highlighter
 
-Current version **1.4.4** · [Release history](https://github.com/i16xaNe/ItemHighlighter/releases)
+Current version **1.4.5** · [Release history](https://github.com/i16xaNe/ItemHighlighter/releases)
 
 Item Highlighter draws a coloured border around matching items in your inventory, the open stash tab and the active **Buy or Sell** tab at an NPC vendor. You can scan a whole tab without hovering over each item. The plugin supports English and Russian.
 
@@ -32,17 +32,19 @@ A new profile starts empty. To find boots with movement speed, create this rule.
 
 Each profile can hold several rules. In **Display**, adjust fill and border transparency separately or switch the menu language. Profiles are saved in `Plugins\ItemHighlighter\config\profiles.json`.
 
+On Fixer **396 or newer**, enable **Misc → The Well of Souls → Show modifier tiers** to see the game's advanced-tooltip tier beside each revealed option.
+
 ## Build from source
 
 1. Install Visual Studio 2022 with **Desktop development with C++**, MSVC v143 and a Windows SDK.
-2. Prepare a `POEFixer` SDK directory containing `plugin_sdk\` and `imgui\`. Use Fixer 395 or newer headers and the matching ImGui sources. See the [Fixer SDK example](https://github.com/POEFixer/ExamplePlugin).
+2. Prepare a `POEFixer` SDK directory containing `plugin_sdk\` and `imgui\`. Use Fixer 396 or newer headers and the matching ImGui sources. See the [Fixer SDK example](https://github.com/POEFixer/ExamplePlugin).
 3. From an x64 Developer PowerShell, run the following command at the repository root.
 
 ```powershell
 .\build.ps1 -Sdk 'C:\SDK\ExamplePlugin\POEFixer'
 ```
 
-The build writes `ItemHighlighter.dll` and `catalog.json` to `build\1.4.4\`. To build in Visual Studio, set `FixerSdk` to your SDK directory or place the SDK at `POEFixer\` in the repository root. Open `ItemHighlighter.sln` and build **Release | x64**. The output is in `build\vs\`.
+The build writes `ItemHighlighter.dll` and `catalog.json` to `build\1.4.5\`. To build in Visual Studio, set `FixerSdk` to your SDK directory or place the SDK at `POEFixer\` in the repository root. Open `ItemHighlighter.sln` and build **Release | x64**. The output is in `build\vs\`.
 
 <details>
 <summary>Updating the item catalog</summary>

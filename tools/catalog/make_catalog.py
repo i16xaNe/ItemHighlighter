@@ -481,13 +481,15 @@ def add_granted_skills(result, items, en, ru):
                 by_base[path] = known
 
 
-def generate(resources, base_items, mod_export):
+def generate(resources, base_items, mod_export, previous_catalog):
     folder = resources / "mod_categories"
     icon_dir = Path(__file__).resolve().parents[2] / "Plugins/ItemHighlighter/resources/icons"
     waystone_icons = {path.stem for path in (icon_dir / "waystones").glob("Map*.png")}
     equipment_icons = {stat: icon for icon, stats in read(Path(__file__).with_name("equipment_icons.json")).items()
                        for stat in stats}
-    local = read(resources / "autocraft/i18n/ru.json")
+    locale_file = resources / "autocraft/i18n/ru.json"
+    local = read(locale_file) if locale_file.is_file() else {}
+    previous_categories = previous_catalog.get("categories", {})
     index = read(folder / "base_index.min.json")
     items, mods = read(base_items), read(mod_export)
     if (resources / "text/en/catalog.json").is_file():
@@ -495,12 +497,19 @@ def generate(resources, base_items, mod_export):
     else:
         en = {path: item["name"] for path, item in items.items() if item.get("name")}
     ru = names(resources, "ru")
+    ru_classes = names(resources, "ru", "itemclasses")
+    class_names = {name: ru_classes[key] for key, name in names(resources, "en", "itemclasses").items()
+                   if key in ru_classes} if (resources / "text/en/catalog.json").is_file() else {}
+    rune_names = {item["name"]: ru[path] for path, item in items.items()
+                  if path.startswith("Metadata/Items/SoulCores/") and path in ru}
     result = {"format": 2, "categories": {}}
     gear_mods = {key: mod for key, mod in mods.items() if mod["domain"] == "desecrated"
                  and mod["generation_type"] in ("prefix", "suffix") and not key.startswith("Map")
                  and mod.get("text")}
     implicit_ids = {key for base in index for key in items[base]["implicits"]}
-    templates = stat_translations(resources, {**gear_mods, **{key: mods[key] for key in implicit_ids}})
+    templates = stat_translations(resources, mods)
+    map_templates = stat_translations(resources, mods, "map_stat_descriptions.csd")
+    tablet_templates = stat_translations(resources, mods, "tablet_stat_descriptions.csd")
     art = {path: slot for slot, path in enumerate(read(Path(__file__).with_name("base_art.json")))}
     details = result["baseDetails"] = {}
     affix_names = names(resources, "ru", "mods")
@@ -509,8 +518,11 @@ def generate(resources, base_items, mod_export):
             continue
         data = read(path)
         cat = data["category"]
-        entry = {"ru": local["categories"].get(cat, cat), "bases": {}, "mods": {}}
+        previous_mods = previous_categories.get(cat, {}).get("mods", {})
+        entry = {"ru": local.get("categories", {}).get(cat, class_names.get(data["itemClass"], cat)),
+                 "bases": {}, "mods": {}}
         result["categories"][cat] = entry
+        category_templates = {"Waystones": map_templates, "Tablet": tablet_templates}.get(cat, templates)
         for base, category in sorted(index.items()):
             if category == cat:
                 item = items[base]
@@ -536,11 +548,10 @@ def generate(resources, base_items, mod_export):
                 if description := item["properties"].get("description"):
                     for locale in lines:
                         locale.append(plain_text(description))
-                details[base] = [art[sprite], (item.get("requirements") or {}).get("level") or 0,
+                details[base] = [art.get(sprite, -1), (item.get("requirements") or {}).get("level") or 0,
                                  ["\n".join(locale) for locale in lines], base_stats(item, mods)]
         if cat in DEFENCE_CATEGORIES:
             entry["defences"] = {base: defence_mask(items[base]) for base in entry["bases"]}
-        base_tags = {frozenset(items[base]["tags"]) for base in entry["bases"]}
         mod_tags = {}
         for section in ("prefixes", "suffixes", "essenceOnlyPrefixes", "essenceOnlySuffixes", "runePrefixes", "runeSuffixes"):
             for mod in data.get(section, []):
@@ -552,21 +563,39 @@ def generate(resources, base_items, mod_export):
                 if mod.get("runeTag"):
                     tags.add(mod["runeTag"])
                 rows = mod["tiers"]
-                if section in ("prefixes", "suffixes"):
-                    rows = [t for t in rows if any(can_spawn(mods[t["id"]], base | tags) for base in base_tags)]
-                    if not rows:
-                        continue
-                tiers = {rank: i for i, rank in enumerate(sorted({t["tier"] for t in rows}), 1)}
-                translated = next((local["mods"][str(t["hash32"])]["text"] for t in rows if str(t["hash32"]) in local["mods"]), RU_FALLBACK.get(mod["text"], mod["text"]))
-                text = [mod["text"], translated]
-                if mod.get("rune"):
-                    rune = mod["rune"]
-                    text = [text[0] + " · " + rune, text[1] + " · " + local["runes"].get(rune, rune)]
+                previous = previous_mods.get(key, {})
+                localized_mods = local.get("mods", {})
+                translated = next((localized_mods[str(t["hash32"])]["text"]
+                                   for t in rows if str(t["hash32"]) in localized_mods), None)
+                rune = mod.get("rune", "")
+                english = mod["text"] + (" · " + rune if rune else "")
+                old_english, old_russian = previous.get("text", ("", ""))
+                affix = mod["affix"]
+                translated_affix = {"prefix": "префикс", "suffix": "суффикс"}.get(affix, affix)
+                if translated is None and old_russian and old_english != old_russian and (
+                        old_english.removesuffix(" · " + affix) == english):
+                    russian = old_russian.removesuffix(" · " + translated_affix)
+                else:
+                    if translated is None:
+                        multiline = mod["text"].replace(" / ", "\n")
+                        translated = translated_stat(mods[rows[0]["id"]], category_templates,
+                                                     multiline).replace("\n", " / ")
+                        if translated == mod["text"]:
+                            translated = RU_FALLBACK.get(mod["text"], translated)
+                    ru_rune = local.get("runes", {}).get(rune, rune_names.get(rune, rune))
+                    russian = translated + (" · " + ru_rune if rune else "")
+                text = [english, russian]
                 block = entry["mods"].setdefault(key, {"text": text, "tiers": {}, "stats": mod["statKeys"], "affix": mod["affix"]})
                 for t in rows:
-                    names_for_tier = [t.get("name", "")] + list(local["affixes"].get(str(t["hash32"]), []))
-                    tier = tiers[t["tier"]] if section in ("prefixes", "suffixes") else t["tier"]
-                    block["tiers"][t["id"]] = [tier, t["hash32"], names_for_tier, t.get("values", [])[:2]]
+                    ru_affix = affix_names.get(t["id"], "")
+                    old_row = previous.get("tiers", {}).get(t["id"])
+                    variants = local.get("affixes", {}).get(str(t["hash32"]))
+                    if variants is None:
+                        variants = re.findall(r"\{([^{}]+)\}", ru_affix) or [ru_affix]
+                        if old_row:
+                            variants.extend(old_row[2][1:])
+                    names_for_tier = list(dict.fromkeys([t.get("name", ""), *(name for name in variants if name)]))
+                    block["tiers"][t["id"]] = [t["tier"], t["hash32"], names_for_tier, t.get("values", [])[:2]]
         if cat == "Waystones":
             for block in entry["mods"].values():
                 families = {tier_id.rstrip("0123456789") for tier_id in block["tiers"]}
@@ -617,8 +646,11 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--base-items", required=True, type=Path, help="RePoE PoE 2 base_items export")
     parser.add_argument("--mods", required=True, type=Path, help="RePoE PoE 2 mods export")
+    parser.add_argument("--previous-catalog", type=Path,
+                        help="Reuse existing translations if Fixer's AutoCraft language bundle is absent")
     args = parser.parse_args()
-    catalog = generate(args.resources, args.base_items, args.mods)
+    previous = args.previous_catalog or args.output
+    catalog = generate(args.resources, args.base_items, args.mods, read(previous) if previous.is_file() else {})
     args.output.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     cats = catalog["categories"]
     print(len(cats), "categories,", sum(len(c["bases"]) for c in cats.values()), "bases,", sum(len(c["mods"]) for c in cats.values()), "category/mod combinations")

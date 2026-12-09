@@ -20,7 +20,7 @@ inline void lowerAscii(std::string& value) {
 
 inline Scope scopeOf(int id, std::string name, bool stashOpen, bool externalGrid) {
     lowerAscii(name);
-    if (PluginSDK::IsMerchantTabInventoryId(id) || name == "merchanttab")
+    if (PluginSDK::IsMerchantTabInventoryId(id) || name == "merchanttab" || name == "unveiling1")
         return Other;
     if (id == npcShopId || id == 10001 || name.starts_with("ritual"))
         return Shop;

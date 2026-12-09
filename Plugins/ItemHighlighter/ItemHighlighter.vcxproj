@@ -35,6 +35,7 @@
     <ClCompile Include="src\Catalog.cpp" />
     <ClCompile Include="src\Rules.cpp" />
     <ClCompile Include="src\game\Scanner.cpp" />
+    <ClCompile Include="src\game\WellOfSouls.cpp" />
     <ClCompile Include="src\Highlighter.cpp" />
     <ClCompile Include="src\ui\ItemIcons.cpp" />
     <ClCompile Include="src\ui\ItemPicker.cpp" />
@@ -48,6 +49,7 @@
     <ClInclude Include="src\Rules.h" />
     <ClInclude Include="src\game\Inventory.h" />
     <ClInclude Include="src\game\Scanner.h" />
+    <ClInclude Include="src\game\WellOfSouls.h" />
     <ClInclude Include="src\ui\ItemIcons.h" />
     <ClInclude Include="src\ui\ItemPicker.h" />
     <ClInclude Include="src\ui\RuleColor.h" />

@@ -158,8 +158,9 @@ struct Settings {
     int version = 2, active = 0, language = 0;
     std::vector<Profile> profiles;
     int fillTransparency = 89, borderTransparency = 2;
+    bool wellOfSoulsTiers = false;
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Settings, version, active, language, profiles,
-                                                fillTransparency, borderTransparency)
+                                                fillTransparency, borderTransparency, wellOfSoulsTiers)
 
     void validate() {
         if ((version != 1 && version != 2) || profiles.empty())

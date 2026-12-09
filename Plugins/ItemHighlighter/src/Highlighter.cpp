@@ -17,6 +17,7 @@ void Highlighter::OnEnable(bool) {
     basePicker = {};
     searchOptions.clear();
     scanner.stop();
+    wellOfSouls = {};
     loaded = false;
     dirty = false;
     badConfig = false;
@@ -61,6 +62,7 @@ void Highlighter::OnDisable() {
     iconTextures.clear();
     iconDevice = nullptr;
     scanner.stop();
+    wellOfSouls = {};
     SaveSettings();
     loaded = false;
     last = {};

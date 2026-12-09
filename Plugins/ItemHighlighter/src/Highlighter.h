@@ -1,5 +1,6 @@
 #pragma once
 #include "game/Scanner.h"
+#include "game/WellOfSouls.h"
 #include "ui/ItemPicker.h"
 #include "plugin_sdk/PluginUi.h"
 #include <functional>
@@ -21,6 +22,7 @@ class Highlighter : public PluginSDK::Plugin {
     Catalog catalog;
     Settings settings;
     Scanner scanner;
+    WellOfSouls wellOfSouls;
     std::shared_ptr<const Frame> last;
     int ruleIndex = 0;
     bool ru = false, loaded = false, dirty = false, badConfig = false, failedSave = false;
@@ -93,6 +95,7 @@ class Highlighter : public PluginSDK::Plugin {
     void drawRankingPreview(const Rule& r, const Category& cat);
     void drawItemPreview();
     void drawDisplaySettings();
+    void drawMiscSettings();
 
   protected:
     const char* tr(const char* en, const char* russian) const {

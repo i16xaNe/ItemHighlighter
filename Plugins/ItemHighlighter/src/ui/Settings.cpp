@@ -52,9 +52,30 @@ void Highlighter::DrawSettings() {
             drawDisplaySettings();
             ImGui::EndTabItem();
         }
+        if (ImGui::BeginTabItem(tr("Misc###misc", "Разное###misc"))) {
+            drawMiscSettings();
+            ImGui::EndTabItem();
+        }
         drawExtraSettingsTabs(profile(), ruleIndex);
         ImGui::EndTabBar();
     }
+}
+
+void Highlighter::drawMiscSettings() {
+    PluginUi::BeginCard("wellOfSoulsCard");
+    PluginUi::Heading(ICON_FA_EYE, tr("The Well of Souls", "Колодец душ"));
+    const bool supported = ctx()->Inventory.HasUnveilOptions();
+    ImGui::BeginDisabled(!supported);
+    if (PluginUi::Check(tr("Show modifier tiers", "Показывать тиры модов"), "wellOfSoulsTiers",
+                        &settings.wellOfSoulsTiers)) {
+        dirty = true;
+        if (!settings.wellOfSoulsTiers)
+            wellOfSouls = {};
+    }
+    ImGui::EndDisabled();
+    if (!supported)
+        ImGui::TextWrapped("%s", tr("Requires Fixer 396 or newer.", "Требуется Fixer 396 или новее."));
+    PluginUi::EndCard();
 }
 
 void Highlighter::drawProfiles() {

@@ -10,14 +10,18 @@ void Highlighter::DrawUI() {
     bindImGui();
     if (!ctx()->Game.IsInGame() || !ctx()->Game.IsForeground() || ctx()->Game.IsHostAutomationActive()) {
         last.reset();
+        wellOfSouls.hide();
         return;
     }
     auto size = ImGui::GetIO().DisplaySize;
-    last = scanner.tick(size.x, size.y, ctx()->Game.GetAreaChangeCounter());
-    if (!last)
-        return;
+    const auto area = ctx()->Game.GetAreaChangeCounter();
     auto* dl = ctx()->Game.IsMenuVisible() ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
     auto origin = ImGui::GetMainViewport()->Pos;
+    if (settings.wellOfSoulsTiers)
+        wellOfSouls.draw(*ctx(), area, *dl, origin);
+    last = scanner.tick(size.x, size.y, area);
+    if (!last)
+        return;
     const int fillAlpha = highlightAlpha(settings.fillTransparency);
     const int borderAlpha = highlightAlpha(settings.borderTransparency);
     for (auto& box : last->boxes) {

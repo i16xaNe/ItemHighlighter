@@ -10,6 +10,7 @@
     <ClCompile Include="src\Catalog.cpp"><Filter>src</Filter></ClCompile>
     <ClCompile Include="src\Rules.cpp"><Filter>src</Filter></ClCompile>
     <ClCompile Include="src\game\Scanner.cpp"><Filter>src\game</Filter></ClCompile>
+    <ClCompile Include="src\game\WellOfSouls.cpp"><Filter>src\game</Filter></ClCompile>
     <ClCompile Include="src\Highlighter.cpp"><Filter>src</Filter></ClCompile>
     <ClInclude Include="src\Catalog.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="src\Highlighter.h"><Filter>src</Filter></ClInclude>
@@ -17,6 +18,7 @@
     <ClInclude Include="src\Rules.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="src\game\Inventory.h"><Filter>src\game</Filter></ClInclude>
     <ClInclude Include="src\game\Scanner.h"><Filter>src\game</Filter></ClInclude>
+    <ClInclude Include="src\game\WellOfSouls.h"><Filter>src\game</Filter></ClInclude>
     <ClCompile Include="src\ui\ItemIcons.cpp"><Filter>src\ui</Filter></ClCompile>
     <ClCompile Include="src\ui\ItemPicker.cpp"><Filter>src\ui</Filter></ClCompile>
     <ClCompile Include="src\ui\Overlay.cpp"><Filter>src\ui</Filter></ClCompile>
