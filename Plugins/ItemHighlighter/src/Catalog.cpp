@@ -266,28 +266,30 @@ Catalog Catalog::load(const std::filesystem::path& path) {
     return catalog;
 }
 
-void Catalog::migrateVariants(Rule& rule) const {
-    auto canonical = [&](const std::string& key) -> std::string {
+bool Catalog::migrateVariants(Rule& rule) const {
+    bool changed = false;
+    auto canonical = [&](const std::string& key) -> const std::string& {
         auto it = renamedVariants.find(key);
-        return it == renamedVariants.end() ? key : it->second;
+        if (it == renamedVariants.end() || it->second == key)
+            return key;
+        changed = true;
+        return it->second;
     };
-    if (std::none_of(rule.conditions.begin(), rule.conditions.end(),
-                     [&](const Condition& c) { return renamedVariants.contains(c.mod); }))
-        return;
-    std::vector<Condition> conditions;
-    for (auto c : rule.conditions) {
-        c.mod = canonical(c.mod);
-        if (std::find(conditions.begin(), conditions.end(), c) == conditions.end())
-            conditions.push_back(std::move(c));
-    }
-    rule.conditions = std::move(conditions);
+    for (auto& condition : rule.conditions)
+        condition.mod = canonical(condition.mod);
     for (auto& criterion : rule.criteria) {
         criterion.mod = canonical(criterion.mod);
-        std::set<std::string> members;
-        for (const auto& member : criterion.members)
-            members.insert(canonical(member));
-        criterion.members = std::move(members);
+        if (std::any_of(criterion.members.begin(), criterion.members.end(),
+                        [&](const auto& member) { return renamedVariants.contains(member); })) {
+            std::set<std::string> members;
+            for (const auto& member : criterion.members)
+                members.insert(canonical(member));
+            criterion.members = std::move(members);
+        }
     }
+    if (changed)
+        rule.normalizeModifiers();
+    return changed;
 }
 
 const Catalog::UniqueItem* Catalog::selectedUnique(const Rule& rule) const {
@@ -323,10 +325,11 @@ std::set<std::string> Catalog::availablePoolMods(const Rule& rule) const {
     const auto& category = categories.at(rule.category);
     std::set<size_t> pools;
     const auto* unique = selectedUnique(rule);
-    if (rule.bases.empty() && !unique)
+    const auto& bases = unique && rule.bases.empty() ? unique->bases : rule.bases;
+    if (bases.empty() && !unique)
         pools.insert(category.poolIds.begin(), category.poolIds.end());
     else
-        for (const auto& path : (rule.bases.empty() ? unique->bases : rule.bases)) {
+        for (const auto& path : bases) {
             auto it = poolByBase.find(path);
             if (it != poolByBase.end() && category.bases.contains(path) &&
                 (!unique || unique->bases.contains(path)))

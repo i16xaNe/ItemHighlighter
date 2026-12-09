@@ -37,7 +37,6 @@ void Highlighter::DrawSettings() {
             drawMiscSettings();
             ImGui::EndTabItem();
         }
-        drawExtraSettingsTabs(profile(), ruleIndex);
         ImGui::EndTabBar();
     }
 }
@@ -212,14 +211,15 @@ void Highlighter::drawProfiles() {
         bool valid = nameInput.find_first_not_of(" \t\r\n") != nameInput.npos;
         ImGui::BeginDisabled(!valid);
         if ((ImGui::Button(tr("Save", "Сохранить")) || enter) && valid) {
-            if (rename)
+            if (rename) {
                 profile().name = nameInput;
-            else {
+                dirty = true;
+            } else {
                 settings.profiles.push_back(Profile{nameInput});
                 settings.active = static_cast<int>(settings.profiles.size()) - 1;
                 selectRule(0, true);
+                markProfileChanged(true);
             }
-            markProfileChanged(!rename);
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndDisabled();

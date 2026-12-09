@@ -20,7 +20,6 @@ struct Condition {
     int component = 0;
     ModRole role = ModRole::Required;
     bool enabled = true;
-    bool operator==(const Condition&) const = default;
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE(Condition, mod, tier, useMin, minimum, component, role,
                                                   enabled)
 
@@ -100,6 +99,46 @@ struct Rule {
         minFreePrefixes = std::clamp(minFreePrefixes, 0, maxFreePerSide);
         minFreeSuffixes = std::clamp(minFreeSuffixes, 0, maxFreePerSide);
     }
+
+    void normalizeModifiers() {
+        std::set<std::string> keys;
+        std::array<bool, 3> mergedRoles{};
+        std::erase_if(conditions, [&](const Condition& condition) {
+            const bool duplicate = !keys.insert(condition.mod).second;
+            if (duplicate && condition.enabled)
+                mergedRoles[static_cast<size_t>(condition.role)] = true;
+            return duplicate;
+        });
+        if (std::any_of(mergedRoles.begin(), mergedRoles.end(), [](bool merged) { return merged; })) {
+            std::array<int, 3> enabled{};
+            for (const auto& condition : conditions)
+                if (condition.enabled)
+                    ++enabled[static_cast<size_t>(condition.role)];
+            auto limitMerged = [&](ModRole role, int& minimum) {
+                const auto i = static_cast<size_t>(role);
+                if (mergedRoles[i])
+                    minimum = std::min(minimum, enabled[i]);
+            };
+            limitMerged(ModRole::Required, minRequired);
+            limitMerged(ModRole::Additional, minAdditional);
+            limitMerged(ModRole::Dangerous, minDangerous);
+        }
+        std::set<std::string> seen;
+        std::erase_if(criteria, [&](Criterion& criterion) {
+            if (criterion.group()) {
+                std::erase_if(criterion.members, [&](const std::string& id) { return !keys.contains(id); });
+                return criterion.members.empty();
+            }
+            return !keys.contains(criterion.mod) || !seen.insert(criterion.mod).second;
+        });
+        clampMinima();
+        for (auto& condition : conditions) {
+            condition.component = std::clamp(condition.component, 0, 1);
+            if (condition.role == ModRole::Dangerous && category != "Waystones")
+                condition.role = ModRole::Required;
+        }
+    }
+
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE(Rule, category, bases, level, minRequired, minAdditional,
                                                   enabled, conditions, maxLevel, rarity, minItemLevel,
                                                   minFreePrefixes, minFreeSuffixes, color, additionalColor,
@@ -182,22 +221,7 @@ struct Settings {
                     r.dangerColor = Rule{}.dangerColor;
                 if (r.additionalColor < 0 || r.additionalColor > 0xFFFFFF)
                     r.additionalColor = Rule{}.additionalColor;
-                std::set<std::string> keys;
-                std::erase_if(r.conditions, [&](const Condition& c) { return !keys.insert(c.mod).second; });
-                std::set<std::string> seen;
-                std::erase_if(r.criteria, [&](Criterion& c) {
-                    if (c.group()) {
-                        std::erase_if(c.members, [&](const std::string& k) { return !keys.contains(k); });
-                        return c.members.empty();
-                    }
-                    return !keys.contains(c.mod) || !seen.insert(c.mod).second;
-                });
-                r.clampMinima();
-                for (auto& c : r.conditions) {
-                    c.component = std::clamp(c.component, 0, 1);
-                    if (c.role == ModRole::Dangerous && r.category != "Waystones")
-                        c.role = ModRole::Required;
-                }
+                r.normalizeModifiers();
             }
     }
 };

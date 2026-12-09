@@ -29,6 +29,39 @@ void markWinners(std::vector<Highlight>& boxes, std::vector<uintptr_t>& previous
 
 }
 
+Scanner::ScanProfile::ScanProfile(const Profile& source) : profile(source) {
+    auto& common = rulesByCategory[anyType];
+    for (size_t i = 0; i < profile.rules.size(); ++i) {
+        const auto& rule = profile.rules[i];
+        if (!rule.enabled)
+            continue;
+        rulesByCategory[rule.category].push_back(i);
+        active = true;
+        needsCharacterLevel |= usesCharacterLevel(rule);
+        includesUnknown |= rule.category == anyType && rule.bases.empty();
+        if (rule.category == "Waystones" && rule.minDangerous > 0 &&
+            std::any_of(rule.conditions.begin(), rule.conditions.end(),
+                        [](const Condition& c) { return c.enabled && c.role == ModRole::Dangerous; }))
+            dangerRules.push_back(i);
+    }
+    active &= std::any_of(profile.scopes.begin(), profile.scopes.end(), [](bool enabled) { return enabled; });
+    if (common.empty())
+        return;
+    for (auto& [category, rules] : rulesByCategory) {
+        if (category == anyType)
+            continue;
+        std::vector<size_t> combined;
+        combined.reserve(rules.size() + common.size());
+        std::merge(rules.begin(), rules.end(), common.begin(), common.end(), std::back_inserter(combined));
+        rules = std::move(combined);
+    }
+}
+
+const std::vector<size_t>& Scanner::ScanProfile::rulesFor(const std::string& category) const {
+    const auto found = rulesByCategory.find(category);
+    return found == rulesByCategory.end() ? rulesByCategory.at(anyType) : found->second;
+}
+
 Scanner::~Scanner() {
     stop();
 }
@@ -37,7 +70,7 @@ void Scanner::start(const PluginSDK::Context* c, const Catalog& data, const Prof
     stop();
     ctx = c;
     catalog = &data;
-    profile = std::make_shared<const Profile>(p);
+    profile = std::make_shared<const ScanProfile>(p);
     stopping = false;
     width = height = 0;
     worker = std::thread([this] { run(); });
@@ -57,10 +90,11 @@ void Scanner::stop() {
 }
 
 void Scanner::update(const Profile& p, bool resetWinners) {
+    auto next = std::make_shared<const ScanProfile>(p);
     std::lock_guard lock(mutex);
     if (resetWinners)
         ++selectionEpoch;
-    profile = std::make_shared<const Profile>(p);
+    profile = std::move(next);
     ++version;
     frame = {};
     wake.notify_one();
@@ -93,7 +127,7 @@ const ItemDetails* Scanner::cachedDetails(const Visible& visible, Clock::time_po
                           found->second.identified == item.IsIdentified &&
                           found->second.snapshotCorrupted == item.IsCorrupted &&
                           found->second.revision == visible.revision;
-    if (sameItem && now - found->second.readAt < cacheLifetime)
+    if (sameItem && found->second.details.rarity >= 0 && now - found->second.readAt < cacheLifetime)
         return &found->second.details;
     if (reads >= maxReadsPerScan)
         return sameItem ? &found->second.details : nullptr;
@@ -167,7 +201,8 @@ void Scanner::collectVisibleItems(const PluginSDK::Inventory& inv, Scope scope, 
     }
 }
 
-Frame Scanner::scan(const Profile& p, uint64_t selection, float w, float h) {
+Frame Scanner::scan(const ScanProfile& plan, uint64_t selection, float w, float h) {
+    const auto& p = plan.profile;
     Frame out;
     if (!ctx->Game.IsInGame() || !ctx->Game.IsForeground() || ctx->Game.IsHostAutomationActive()) {
         clearCache();
@@ -183,7 +218,7 @@ Frame Scanner::scan(const Profile& p, uint64_t selection, float w, float h) {
         lastArea = out.area;
     }
     int level = 0;
-    if (std::any_of(p.rules.begin(), p.rules.end(), usesCharacterLevel)) {
+    if (plan.needsCharacterLevel) {
         const auto player = ctx->Entities.GetPlayer();
         if (player.Components.Player)
             level = ctx->Components.ReadPlayer(player.Components.Player).Level;
@@ -192,9 +227,6 @@ Frame Scanner::scan(const Profile& p, uint64_t selection, float w, float h) {
     bool stash = p.scopes[Stash] && ctx->Game.EnumerateStashTabs(PluginSDK::StashDomain::Own).IsOpen();
     std::vector<Visible> visible;
     const auto all = catalog->categories.find(anyType);
-    const bool includeUnknown = std::any_of(p.rules.begin(), p.rules.end(), [](const Rule& r) {
-        return r.enabled && r.category == anyType && r.bases.empty();
-    });
     for (auto& inv : inventories) {
         if (inv.InventoryId == npcShopId || inv.Items.empty())
             continue;
@@ -203,13 +235,13 @@ Frame Scanner::scan(const Profile& p, uint64_t selection, float w, float h) {
         bool externalGrid = inv.TotalBoxesY >= 4 && inv.TotalBoxesX >= 4;
         Scope scope = scopeOf(inv.InventoryId, name, stash, externalGrid);
         if (scope != Other && p.scopes[scope])
-            collectVisibleItems(inv, scope, false, w, h, includeUnknown, visible);
+            collectVisibleItems(inv, scope, false, w, h, plan.includesUnknown, visible);
     }
     ShopRead shop{};
     if (p.scopes[Shop]) {
         shop = readShop(*ctx, out.area);
         if (shop.published())
-            collectVisibleItems(shop.stock, Shop, true, w, h, includeUnknown, visible);
+            collectVisibleItems(shop.stock, Shop, true, w, h, plan.includesUnknown, visible);
     }
     std::vector<Highlight> shopMatches;
     std::vector<MatchedShopItem> matchedDetails;
@@ -217,14 +249,6 @@ Frame Scanner::scan(const Profile& p, uint64_t selection, float w, float h) {
     std::erase_if(cache, [&](auto& kv) { return now - kv.second.readAt > std::chrono::seconds(6); });
     std::erase_if(skillCache, [&](auto& kv) { return now - kv.second.readAt > std::chrono::seconds(6); });
     const bool skillsSupported = ctx->Inventory.HasGrantedSkills();
-    std::vector<size_t> dangerRules;
-    for (size_t i = 0; i < p.rules.size(); ++i) {
-        const auto& r = p.rules[i];
-        if (r.enabled && r.category == "Waystones" && r.minDangerous > 0 &&
-            std::any_of(r.conditions.begin(), r.conditions.end(),
-                        [](const Condition& c) { return c.enabled && c.role == ModRole::Dangerous; }))
-            dangerRules.push_back(i);
-    }
     size_t start = visible.empty() ? 0 : cursor % visible.size();
     int reads = 0, skillReads = 0;
     for (size_t step = 0; step < visible.size(); ++step) {
@@ -233,11 +257,14 @@ Frame Scanner::scan(const Profile& p, uint64_t selection, float w, float h) {
         std::optional<ItemDetails> vendorDetails;
         std::optional<std::vector<ItemSkill>> vendorSkills;
         const std::vector<ItemSkill>* skills = nullptr;
+        const ItemDetails* details = nullptr;
         bool checkedSkills = false;
-        const size_t dangerCount = *v.key == "Waystones" ? dangerRules.size() : 0;
-        for (size_t pass = 0; pass < dangerCount + p.rules.size(); ++pass) {
+        bool checkedDetails = false;
+        const auto& candidates = plan.rulesFor(*v.key);
+        const size_t dangerCount = *v.key == "Waystones" ? plan.dangerRules.size() : 0;
+        for (size_t pass = 0; pass < dangerCount + candidates.size(); ++pass) {
             const bool checkDanger = pass < dangerCount;
-            const size_t ri = checkDanger ? dangerRules[pass] : pass - dangerCount;
+            const size_t ri = checkDanger ? plan.dangerRules[pass] : candidates[pass - dangerCount];
             const auto& r = p.rules[ri];
             if (!candidate(r, *v.key, v.path, level))
                 continue;
@@ -261,22 +288,25 @@ Frame Scanner::scan(const Profile& p, uint64_t selection, float w, float h) {
                 if (!skills || !matchesSkill(r, *catalog, *skills))
                     continue;
             }
-            const ItemDetails* details = nullptr;
             const int minItemLevel = r.usesLevelFilters() ? r.minItemLevel : 0;
             const bool needsDetails =
                 checkDanger || minItemLevel > 0 || r.rarity >= 0 || r.corruption != Corruption::Any ||
                 (!r.isUnique() && (r.minFreePrefixes || r.minFreeSuffixes)) ||
                 (!r.conditions.empty() &&
                  (r.minRequired || r.minAdditional || (r.markBest && !r.criteria.empty())));
-            if (v.npc && needsDetails) {
-                if (!vendorDetails)
-                    vendorDetails = readDetails(*ctx, item);
-                details = &*vendorDetails;
-            } else if (needsDetails) {
-                const int previousReads = reads;
-                details = cachedDetails(v, now, reads);
-                if (reads != previousReads)
-                    cursor = start + step + 1;
+            if (needsDetails) {
+                if (!checkedDetails) {
+                    checkedDetails = true;
+                    if (v.npc) {
+                        vendorDetails = readDetails(*ctx, item);
+                        details = &*vendorDetails;
+                    } else {
+                        const int previousReads = reads;
+                        details = cachedDetails(v, now, reads);
+                        if (reads != previousReads)
+                            cursor = start + step + 1;
+                    }
+                }
                 if (!details) {
                     if (checkDanger)
                         break;
@@ -290,7 +320,7 @@ Frame Scanner::scan(const Profile& p, uint64_t selection, float w, float h) {
                                           !unique->matches(v.path, details->uniqueName)))
                 continue;
             const auto& mods = unique ? unique->modifiers : *v.cat;
-            if (details && !checkDanger) {
+            if (needsDetails && !checkDanger) {
                 if (minItemLevel > 0 && details->itemLevel < minItemLevel)
                     continue;
                 if (r.rarity >= 0 && r.rarity != details->rarity)
@@ -305,7 +335,7 @@ Frame Scanner::scan(const Profile& p, uint64_t selection, float w, float h) {
                 if (matchesDanger(r, mods, details->rolls))
                     color = r.dangerColor;
             } else {
-                color = matchColor(r, mods, details ? details->rolls : noRolls,
+                color = matchColor(r, mods, needsDetails ? details->rolls : noRolls,
                                    r.markBest && !r.criteria.empty() ? &rank : nullptr,
                                    !unique && r.category == anyType ? &all->second : &mods);
             }
@@ -314,8 +344,8 @@ Frame Scanner::scan(const Profile& p, uint64_t selection, float w, float h) {
             auto& target = v.npc ? shopMatches : out.boxes;
             std::string base = rank.empty() ? std::string{} : v.path;
             target.push_back({v.box, *color, ri, item.Address, v.scope, std::move(rank), std::move(base)});
-            if (v.npc && (details || needsSkills))
-                matchedDetails.push_back({&item, details ? std::move(vendorDetails) : std::nullopt,
+            if (v.npc && (needsDetails || needsSkills))
+                matchedDetails.push_back({&item, needsDetails ? std::move(vendorDetails) : std::nullopt,
                                           needsSkills ? std::optional{*skills} : std::nullopt});
             break;
         }
@@ -340,12 +370,7 @@ void Scanner::run() {
     std::unique_lock lock(mutex);
     while (!stopping) {
         const auto generation = version;
-        if (width > 0 && height > 0 && Clock::now() - heartbeat < std::chrono::seconds(1) &&
-            std::any_of(
-                profile->scopes.begin(), profile->scopes.end(), [](bool enabled) { return enabled; }) &&
-            std::any_of(
-                profile->rules.begin(), profile->rules.end(),
-                [](const Rule& rule) { return rule.enabled; })) {
+        if (width > 0 && height > 0 && Clock::now() - heartbeat < std::chrono::seconds(1) && profile->active) {
             auto p = profile;
             auto selection = selectionEpoch;
             float w = width, h = height;

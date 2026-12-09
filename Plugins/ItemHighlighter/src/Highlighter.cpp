@@ -95,7 +95,7 @@ bool Highlighter::refreshSettingsRules(Settings& config) {
     bool changed = false;
     for (auto& profile : config.profiles)
         for (auto& rule : profile.rules) {
-            catalog.migrateVariants(rule);
+            changed |= catalog.migrateVariants(rule);
             if (auto it = catalog.categories.find(rule.category); it != catalog.categories.end()) {
                 const auto& mods = catalog.modifiersFor(rule, it->second);
                 for (auto& condition : rule.conditions)

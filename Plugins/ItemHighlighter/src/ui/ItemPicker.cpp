@@ -237,8 +237,15 @@ void Highlighter::chooseBases(Rule& r, const Category& c) {
         basePicker.fontSize != ImGui::GetFontSize()) {
         basePicker = {&c, ru, ImGui::GetFont(), ImGui::GetFontSize(), 0};
         basePicker.options = baseChoices(c, r);
-        for (const auto& opt : basePicker.options)
+        for (size_t i = 0; i < basePicker.options.size(); ++i) {
+            const auto& opt = basePicker.options[i];
             basePicker.labelWidth = std::max(basePicker.labelWidth, ImGui::CalcTextSize(opt.label.c_str()).x);
+            if (!c.defences.empty()) {
+                const auto found = c.defences.find(opt.id);
+                const int mask = found == c.defences.end() ? 0 : found->second;
+                basePicker.groups[mask >= 0 && mask < 8 ? mask : 0].push_back(i);
+            }
+        }
     }
     const auto& style = ImGui::GetStyle();
     const char* anyLabel =
@@ -301,10 +308,12 @@ void Highlighter::chooseBases(Rule& r, const Category& c) {
             const auto& stats = info->second.stats[ru];
             if ((info->second.level > 0 || !description.empty() || !stats.empty()) &&
                 ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && ImGui::BeginTooltip()) {
-                const float artSize = ImGui::GetFontSize() * 3.5f;
-                drawModIcon("BaseItems", ImGui::GetCursorScreenPos(), artSize, info->second.sprite);
-                ImGui::Dummy({artSize, artSize});
-                ImGui::SameLine();
+                if (hasArt) {
+                    const float artSize = ImGui::GetFontSize() * 3.5f;
+                    drawModIcon("BaseItems", ImGui::GetCursorScreenPos(), artSize, info->second.sprite);
+                    ImGui::Dummy({artSize, artSize});
+                    ImGui::SameLine();
+                }
                 ImGui::BeginGroup();
                 ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetFontSize() * 26.f);
                 ImGui::TextUnformatted(opt.label.c_str());
@@ -339,34 +348,28 @@ void Highlighter::chooseBases(Rule& r, const Category& c) {
                 drawBase(opt);
             }
     } else {
-        std::array<std::vector<const Choice*>, 8> groups;
-        for (const auto& opt : options) {
-            auto it = c.defences.find(opt.id);
-            int mask = it == c.defences.end() ? 0 : it->second;
-            groups[mask >= 0 && mask < 8 ? mask : 0].push_back(&opt);
-        }
-        auto toggleGroup = [&](const std::string& id, const std::vector<const Choice*>& group) {
+        auto toggleGroup = [&](const std::string& id, const std::vector<size_t>& group) {
             const auto count = std::count_if(group.begin(), group.end(),
-                                             [&](auto opt) { return r.bases.contains(opt->id); });
+                                             [&](size_t i) { return r.bases.contains(options[i].id); });
             bool all = count == static_cast<decltype(count)>(group.size());
             ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, count > 0 && !all);
             bool clicked = ImGui::Checkbox(id.c_str(), &all);
             ImGui::PopItemFlag();
             if (clicked) {
-                for (auto opt : group) {
+                for (size_t i : group) {
                     if (all)
-                        r.bases.insert(opt->id);
+                        r.bases.insert(options[i].id);
                     else
-                        r.bases.erase(opt->id);
+                        r.bases.erase(options[i].id);
                 }
                 markProfileChanged();
             }
         };
         for (int mask : {1, 2, 4, 3, 5, 6, 7, 0}) {
-            const auto& group = groups[mask];
+            const auto& group = basePicker.groups[mask];
             bool showAll = query.empty() || contains(labels[mask], query);
             if (group.empty() || (!showAll && std::none_of(group.begin(), group.end(),
-                                                           [&](auto opt) { return matches(*opt); })))
+                                                           [&](size_t i) { return matches(options[i]); })))
                 continue;
             auto id = std::to_string(mask);
             found = true;
@@ -379,9 +382,9 @@ void Highlighter::chooseBases(Rule& r, const Category& c) {
                 std::string(labels[mask]) + (query.empty() ? "###defence" : "###filteredDefence") + id;
             if (!ImGui::CollapsingHeader(header.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
                 continue;
-            for (auto opt : group)
-                if (showAll || matches(*opt))
-                    drawBase(*opt);
+            for (size_t i : group)
+                if (showAll || matches(options[i]))
+                    drawBase(options[i]);
         }
     }
     if (!found)
@@ -514,6 +517,7 @@ std::vector<Choice> Highlighter::skillChoices(const Rule& rule, const Category& 
             {id, names[ru], sprite >= 0 ? skillAtlas : "GearSkillLevel", nullptr, nullptr, sprite});
     }
     sortChoices(options, ru);
+    options.insert(options.begin(), Choice{Rule::anyGrantedSkill, skillName(Rule::anyGrantedSkill)});
     options.insert(options.begin(), Choice{"", skillName("")});
     return options;
 }

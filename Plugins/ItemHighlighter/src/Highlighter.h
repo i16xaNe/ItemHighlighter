@@ -8,7 +8,7 @@
 #include <wrl/client.h>
 
 namespace items {
-class Highlighter : public PluginSDK::Plugin {
+class Highlighter final : public PluginSDK::Plugin {
   public:
     const char* GetName() const override;
     bool WantsOverlay() const override;
@@ -51,6 +51,7 @@ class Highlighter : public PluginSDK::Plugin {
         ImFont* font = nullptr;
         float fontSize = 0, labelWidth = 0;
         std::vector<Choice> options;
+        std::array<std::vector<size_t>, 8> groups;
     } basePicker;
 
     Criterion groupDraft;
@@ -112,11 +113,8 @@ class Highlighter : public PluginSDK::Plugin {
     void drawMiscSettings();
     void drawConfigTransfer();
 
-  protected:
     const char* tr(const char* en, const char* russian) const {
         return ru ? russian : en;
     }
-
-    virtual void drawExtraSettingsTabs(const Profile&, int) {}
 };
 }

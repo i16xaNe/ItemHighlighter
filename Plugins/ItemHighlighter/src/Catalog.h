@@ -93,7 +93,7 @@ struct Catalog {
     std::unordered_map<std::string, size_t> poolByBase;
 
     static Catalog load(const std::filesystem::path& path);
-    void migrateVariants(Rule& rule) const;
+    bool migrateVariants(Rule& rule) const;
     const UniqueItem* selectedUnique(const Rule& rule) const;
     const Category& modifiersFor(const Rule& rule, const Category& fallback) const;
     bool offersUnique(const UniqueItem& unique, const Rule& rule) const;

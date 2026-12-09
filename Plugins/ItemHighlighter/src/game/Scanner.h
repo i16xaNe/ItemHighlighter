@@ -35,13 +35,26 @@ class Scanner {
     std::shared_ptr<const Frame> tick(float w, float h, uint64_t area);
 
   private:
+    struct ScanProfile {
+        explicit ScanProfile(const Profile& source);
+
+        Profile profile;
+        std::unordered_map<std::string, std::vector<size_t>> rulesByCategory;
+        std::vector<size_t> dangerRules;
+        bool active = false;
+        bool needsCharacterLevel = false;
+        bool includesUnknown = false;
+
+        const std::vector<size_t>& rulesFor(const std::string& category) const;
+    };
+
     const PluginSDK::Context* ctx = nullptr;
     const Catalog* catalog = nullptr;
     std::mutex mutex;
     std::condition_variable wake;
     std::thread worker;
     bool stopping = false;
-    std::shared_ptr<const Profile> profile;
+    std::shared_ptr<const ScanProfile> profile;
     uint64_t version = 0;
     float width = 0, height = 0;
     Clock::time_point heartbeat{};
@@ -89,7 +102,7 @@ class Scanner {
     void clearCache();
     const std::vector<ItemSkill>* cachedSkills(const Visible& visible, uint64_t stamp, Clock::time_point now,
                                                int& reads);
-    Frame scan(const Profile& p, uint64_t selection, float w, float h);
+    Frame scan(const ScanProfile& plan, uint64_t selection, float w, float h);
     void run();
 };
 }

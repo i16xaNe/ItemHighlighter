@@ -101,6 +101,12 @@ void Highlighter::drawGroupPopup(Rule& r, const Category& cat, const std::vector
                                  bool focusName) {
     if (!ImGui::BeginPopup("editRankGroup"))
         return;
+    if (editGroupIndex >= 0 && (static_cast<size_t>(editGroupIndex) >= r.criteria.size() ||
+                               !r.criteria[editGroupIndex].group())) {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
     ImGui::TextUnformatted(tr("Group name", "Название группы"));
     if (focusName)
         ImGui::SetKeyboardFocusHere();
@@ -373,7 +379,7 @@ void Highlighter::drawRankingPreview(const Rule& r, const Category& cat) {
         for (const auto* box : {first, second})
             if (box) {
                 ImGui::TableNextColumn();
-                const auto& score = box->rank[i];
+                const auto score = i < box->rank.size() ? box->rank[i] : RankValue{};
                 if (!score.present)
                     ImGui::TextDisabled("—");
                 else if (key.group() && key.byTier)

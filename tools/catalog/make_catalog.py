@@ -121,7 +121,9 @@ def translated_stat(mod, templates, english):
             for pattern, indices, text in templates.get(stat["id"], ()):
                 if match := pattern.fullmatch(line):
                     values = dict(zip(indices, match.groups()))
-                    return re.sub(r"\{(\d+)(?::[^}]+)?\}", lambda m: values[m[1]], text)
+                    placeholders = re.findall(r"\{(\d+)(?::[^}]+)?\}", text)
+                    if all(index in values for index in placeholders):
+                        return re.sub(r"\{(\d+)(?::[^}]+)?\}", lambda m: values[m[1]], text)
         return None
 
     translated = translate(english)
@@ -388,7 +390,7 @@ def add_inventory_categories(result, en, ru, items, art, mods, templates, affix_
                 item = items[base]
                 image = item["visual_identity"]["dds_file"].removesuffix(".dds") + ".png"
                 level = (item.get("requirements") or {}).get("level") or 0
-                result["baseDetails"][base] = [art[image], level, ["", ""], base_stats(item, {})]
+                result["baseDetails"][base] = [art.get(image, -1), level, ["", ""], base_stats(item, {})]
             inventory_affixes(entry, items, mods, templates, affix_names, icons)
             combined = categories.setdefault(category, {"ru": label, "bases": {}, "mods": {}, "pools": []})
             combined["bases"].update(bases)
@@ -506,7 +508,6 @@ def generate(resources, base_items, mod_export, previous_catalog):
     gear_mods = {key: mod for key, mod in mods.items() if mod["domain"] == "desecrated"
                  and mod["generation_type"] in ("prefix", "suffix") and not key.startswith("Map")
                  and mod.get("text")}
-    implicit_ids = {key for base in index for key in items[base]["implicits"]}
     templates = stat_translations(resources, mods)
     map_templates = stat_translations(resources, mods, "map_stat_descriptions.csd")
     tablet_templates = stat_translations(resources, mods, "tablet_stat_descriptions.csd")

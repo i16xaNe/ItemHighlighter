@@ -153,14 +153,11 @@ void Highlighter::drawRuleConditions(Rule& r) {
                 }
             }
         }
-        if (r.category != "Waystones")
-            for (auto& cond : r.conditions)
-                if (cond.role == ModRole::Dangerous)
-                    cond.role = ModRole::Required;
         std::erase_if(r.bases, [&](const auto& path) { return !next.bases.contains(path); });
         if (auto unique = catalog.selectedUnique(r); unique && !catalog.offersUnique(*unique, r))
             r.uniqueItem.clear();
         pruneModifiers(r, catalog.modifiersFor(r, next));
+        r.normalizeModifiers();
         markProfileChanged();
     }
     auto cat = catalog.categories.find(r.category);

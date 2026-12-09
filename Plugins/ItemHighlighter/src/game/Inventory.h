@@ -22,7 +22,7 @@ inline Scope scopeOf(int id, std::string name, bool stashOpen, bool externalGrid
     lowerAscii(name);
     if (PluginSDK::IsMerchantTabInventoryId(id) || name == "merchanttab" || name == "unveiling1")
         return Other;
-    if (id == npcShopId || id == 10001 || name.starts_with("ritual"))
+    if (id == npcShopId || id == PSDK_INVENTORY_ID_RITUAL_SHOP || name.starts_with("ritual"))
         return Shop;
     if (id == 1 || name == "maininventory1")
         return Bag;
@@ -45,8 +45,7 @@ inline std::optional<Box> itemBox(const PluginSDK::Inventory& inv, const PluginS
     };
     if (it.ScreenValid) {
         b = {it.ScreenX, it.ScreenY, it.ScreenW, it.ScreenH};
-        if (onScreen(b))
-            return b;
+        return onScreen(b) ? std::optional{b} : std::nullopt;
     }
     {
         const auto& g = inv.Grid;
@@ -130,8 +129,8 @@ struct ShopRead {
 
 inline ShopRead readShop(const PluginSDK::Context& ctx, uint64_t area) {
     auto snap = ctx.Inventory.ReadSnapshot(npcShopId);
-    if (snap.Ready) {
-        if (snap.AreaChangeCounter != area)
+    if (snap.Supported) {
+        if (!snap.Ready || snap.AreaChangeCounter != area)
             return {};
         return {std::move(snap.Value), snap.ScanStamp};
     }
