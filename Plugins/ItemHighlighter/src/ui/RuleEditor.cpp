@@ -72,15 +72,17 @@ void Highlighter::drawRuleColors(Rule& r, float filterWidth, float paletteY, flo
 
 void Highlighter::drawRuleEditor() {
     PluginUi::BeginCard("editorCard");
-    PluginUi::Heading(ICON_FA_FILTER, tr("Item rule", "Правило предмета"));
+    const char* heading = tr("Item rule", "Правило предмета");
     auto& rules = profile().rules;
     if (rules.empty()) {
+        PluginUi::Heading(ICON_FA_FILTER, heading);
         PluginUi::Hint(
             tr("Add a rule to choose an item type.", "Добавьте правило, чтобы выбрать тип предмета."));
         PluginUi::EndCard();
         return;
     }
     auto& r = rules.at(ruleIndex);
+    PluginUi::Heading(ICON_FA_FILTER, r.name.empty() ? heading : r.name.c_str());
     bool showConditions = false, showRanking = false;
     if (ImGui::BeginTabBar("ruleTabs")) {
         if (ImGui::BeginTabItem(tr("Conditions###conditions", "Условия###conditions"))) {

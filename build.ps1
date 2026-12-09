@@ -35,7 +35,7 @@ $sources += 'imgui', 'imgui_widgets', 'imgui_tables', 'imgui_draw' | ForEach-Obj
 
 Push-Location -LiteralPath $objects
 try {
-    & cl.exe @flags /MP4 /LD @sources /link "/OUT:$outputDir/$pluginName.dll" /OPT:REF /OPT:ICF /INCREMENTAL:NO user32.lib imm32.lib gdi32.lib
+    & cl.exe @flags /MP4 /LD @sources /link "/OUT:$outputDir/$pluginName.dll" /OPT:REF /OPT:ICF /INCREMENTAL:NO user32.lib imm32.lib gdi32.lib cabinet.lib crypt32.lib
     if ($LASTEXITCODE) { throw "Plugin build failed ($LASTEXITCODE)" }
     Copy-Item -LiteralPath (Join-Path $plugin 'catalog.json') -Destination $outputDir
 } finally {

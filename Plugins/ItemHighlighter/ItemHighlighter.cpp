@@ -1,6 +1,6 @@
 #include "Highlighter.h"
 
-POEFIXER_PLUGIN_INFO("ItemHighlighter", "Item Highlighter", "1.4.5", "Item Highlighter",
+POEFIXER_PLUGIN_INFO("ItemHighlighter", "Item Highlighter", "1.4.6", "Item Highlighter",
                      "Highlight matching items and show modifier tiers in the Well of Souls.")
 
 extern "C" PLUGIN_API PluginSDK::Plugin* CreatePlugin() {

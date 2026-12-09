@@ -33,6 +33,7 @@
   <ItemGroup>
     <ClCompile Include="ItemHighlighter.cpp" />
     <ClCompile Include="src\Catalog.cpp" />
+    <ClCompile Include="src\ConfigKey.cpp" />
     <ClCompile Include="src\Rules.cpp" />
     <ClCompile Include="src\game\Scanner.cpp" />
     <ClCompile Include="src\game\WellOfSouls.cpp" />
@@ -44,6 +45,7 @@
     <ClCompile Include="src\ui\RuleEditor.cpp" />
     <ClCompile Include="src\ui\Settings.cpp" />
     <ClInclude Include="src\Catalog.h" />
+    <ClInclude Include="src\ConfigKey.h" />
     <ClInclude Include="src\Highlighter.h" />
     <ClInclude Include="src\Profile.h" />
     <ClInclude Include="src\Rules.h" />

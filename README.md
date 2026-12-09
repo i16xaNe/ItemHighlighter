@@ -1,6 +1,6 @@
 # Item Highlighter
 
-Current version **1.4.5** · [Release history](https://github.com/i16xaNe/ItemHighlighter/releases)
+Current version **1.4.6** · [Release history](https://github.com/i16xaNe/ItemHighlighter/releases)
 
 Item Highlighter draws a coloured border around matching items in your inventory, the open stash tab and the active **Buy or Sell** tab at an NPC vendor. You can scan a whole tab without hovering over each item. The plugin supports English and Russian.
 
@@ -32,6 +32,8 @@ A new profile starts empty. To find boots with movement speed, create this rule.
 
 Each profile can hold several rules. In **Display**, adjust fill and border transparency separately or switch the menu language. Profiles are saved in `Plugins\ItemHighlighter\config\profiles.json`.
 
+To share or move your configuration, open **Profiles → Import / export** and select **Copy key**. On the other installation, paste the key and select **Import key**. The key includes every profile and plugin setting. Import saves a dated backup in the plugin's `config` folder before replacing the current configuration.
+
 On Fixer **396 or newer**, enable **Misc → The Well of Souls → Show modifier tiers** to see the game's advanced-tooltip tier beside each revealed option.
 
 ## Build from source
@@ -44,7 +46,7 @@ On Fixer **396 or newer**, enable **Misc → The Well of Souls → Show modifier
 .\build.ps1 -Sdk 'C:\SDK\ExamplePlugin\POEFixer'
 ```
 
-The build writes `ItemHighlighter.dll` and `catalog.json` to `build\1.4.5\`. To build in Visual Studio, set `FixerSdk` to your SDK directory or place the SDK at `POEFixer\` in the repository root. Open `ItemHighlighter.sln` and build **Release | x64**. The output is in `build\vs\`.
+The build writes `ItemHighlighter.dll` and `catalog.json` to `build\1.4.6\`. To build in Visual Studio, set `FixerSdk` to your SDK directory or place the SDK at `POEFixer\` in the repository root. Open `ItemHighlighter.sln` and build **Release | x64**. The output is in `build\vs\`.
 
 <details>
 <summary>Updating the item catalog</summary>

@@ -4,6 +4,33 @@
 namespace items {
 
 namespace fs = std::filesystem;
+namespace {
+
+fs::path backupPath(fs::path path) {
+    path += L".backup-" + std::to_wstring(std::chrono::system_clock::now().time_since_epoch().count());
+    return path;
+}
+
+void writeSettings(const fs::path& path, const Settings& settings, bool replace = true) {
+    fs::create_directories(path.parent_path());
+    auto temporary = path;
+    temporary += L".tmp";
+    try {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        out.exceptions(std::ios::badbit | std::ios::failbit);
+        out << json(settings).dump(2);
+        out.close();
+        const DWORD flags = MOVEFILE_WRITE_THROUGH | (replace ? MOVEFILE_REPLACE_EXISTING : 0);
+        if (!MoveFileExW(temporary.c_str(), path.c_str(), flags))
+            throw std::runtime_error("replace failed");
+    } catch (const std::exception&) {
+        std::error_code error;
+        fs::remove(temporary, error);
+        throw;
+    }
+}
+
+}
 
 const char* Highlighter::GetName() const {
     return PluginSDK_GetInfo()->name;
@@ -22,8 +49,10 @@ void Highlighter::OnEnable(bool) {
     dirty = false;
     badConfig = false;
     failedSave = false;
+    configNotice = ConfigNotice::None;
+    configKey.clear();
     last = {};
-    ruleIndex = 0;
+    selectRule(0, true);
     if (!HostCompatible())
         return;
     ru = ctx()->Lang.UiLanguage() == "ru";
@@ -40,14 +69,7 @@ void Highlighter::OnEnable(bool) {
             std::ifstream in(profilesPath());
             auto saved = json::parse(in).get<Settings>();
             saved.validate();
-            for (auto& profile : saved.profiles)
-                for (auto& rule : profile.rules) {
-                    catalog.migrateVariants(rule);
-                    if (auto it = catalog.categories.find(rule.category); it != catalog.categories.end())
-                        for (auto& cond : rule.conditions)
-                            if (clampTierMinimum(catalog.modifiersFor(rule, it->second), cond))
-                                dirty = true;
-                }
+            dirty = refreshSettingsRules(saved);
             settings = std::move(saved);
         }
     } catch (const std::exception&) {
@@ -66,29 +88,62 @@ void Highlighter::OnDisable() {
     SaveSettings();
     loaded = false;
     last = {};
+    configKey.clear();
+}
+
+bool Highlighter::refreshSettingsRules(Settings& config) {
+    bool changed = false;
+    for (auto& profile : config.profiles)
+        for (auto& rule : profile.rules) {
+            catalog.migrateVariants(rule);
+            if (auto it = catalog.categories.find(rule.category); it != catalog.categories.end()) {
+                const auto& mods = catalog.modifiersFor(rule, it->second);
+                for (auto& condition : rule.conditions)
+                    changed |= clampTierMinimum(mods, condition);
+            }
+        }
+    return changed;
+}
+
+bool Highlighter::applyImportedSettings(Settings imported) {
+    refreshSettingsRules(imported);
+    const auto path = profilesPath();
+    try {
+        if (badConfig)
+            fs::copy_file(path, backupPath(path));
+        writeSettings(backupPath(path), settings, false);
+        writeSettings(path, imported);
+    } catch (const std::exception&) {
+        return false;
+    }
+
+    settings = std::move(imported);
+    badConfig = false;
+    failedSave = false;
+    selectRule(0, true);
+    basePicker = {};
+    search.clear();
+    searchOptions.clear();
+    nameInput.clear();
+    groupDraft = {};
+    editGroupIndex = -1;
+    rename = false;
+    wellOfSouls.hide();
+    markProfileChanged(true);
+    dirty = false;
+    return true;
 }
 
 void Highlighter::SaveSettings() {
     if (!loaded || !dirty)
         return;
     try {
-        fs::create_directories(profilesPath().parent_path());
+        const auto path = profilesPath();
         if (badConfig) {
-            auto backup = profilesPath();
-            backup +=
-                L".backup-" + std::to_wstring(std::chrono::system_clock::now().time_since_epoch().count());
-            fs::copy_file(profilesPath(), backup);
+            fs::copy_file(path, backupPath(path));
             badConfig = false;
         }
-        auto tmp = profilesPath();
-        tmp += L".tmp";
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out.exceptions(std::ios::badbit | std::ios::failbit);
-        out << json(settings).dump(2);
-        out.close();
-        if (!MoveFileExW(tmp.c_str(), profilesPath().c_str(),
-                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-            throw std::runtime_error("replace failed");
+        writeSettings(path, settings);
         failedSave = false;
         dirty = false;
     } catch (const std::exception&) {

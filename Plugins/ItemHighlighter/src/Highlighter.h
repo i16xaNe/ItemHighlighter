@@ -25,8 +25,12 @@ class Highlighter : public PluginSDK::Plugin {
     WellOfSouls wellOfSouls;
     std::shared_ptr<const Frame> last;
     int ruleIndex = 0;
+    bool revealRuleInList = true, resetRuleEditorScroll = true;
     bool ru = false, loaded = false, dirty = false, badConfig = false, failedSave = false;
     std::string search, nameInput;
+    std::string configKey;
+    enum class ConfigNotice { None, Copied, Imported, ExportFailed, InvalidKey, ImportFailed };
+    ConfigNotice configNotice = ConfigNotice::None;
     std::vector<Choice> searchOptions;
     ID3D11Device* iconDevice = nullptr;
 
@@ -57,6 +61,12 @@ class Highlighter : public PluginSDK::Plugin {
         return settings.profiles[settings.active];
     }
 
+    void selectRule(int index, bool reveal = false) {
+        resetRuleEditorScroll |= ruleIndex != index || reveal;
+        revealRuleInList |= reveal;
+        ruleIndex = index;
+    }
+
     void markProfileChanged(bool resetWinners = false) {
         dirty = true;
         scanner.update(profile(), resetWinners);
@@ -71,6 +81,8 @@ class Highlighter : public PluginSDK::Plugin {
         return DirectoryPath() / "config" / "profiles.json";
     }
 
+    bool refreshSettingsRules(Settings& config);
+    bool applyImportedSettings(Settings imported);
     std::string typeName(const std::string& key) const;
     std::string baseName(const Category& category, const std::string& path) const;
     std::string baseSummary(const Category& category, const Rule& r) const;
@@ -82,7 +94,9 @@ class Highlighter : public PluginSDK::Plugin {
                 const std::function<std::vector<Choice>()>& options, const std::string& previewIcon = {},
                 int previewSprite = -1);
     void drawProfiles();
-    void drawRuleList();
+    void drawRulesTab();
+    void drawRuleList(float height);
+    bool drawRuleRow(Rule& rule, int index);
     void drawRuleColors(Rule& r, float filterWidth, float paletteY, float available);
     void drawRuleEditor();
     void drawRuleConditions(Rule& r);
@@ -96,6 +110,7 @@ class Highlighter : public PluginSDK::Plugin {
     void drawItemPreview();
     void drawDisplaySettings();
     void drawMiscSettings();
+    void drawConfigTransfer();
 
   protected:
     const char* tr(const char* en, const char* russian) const {
