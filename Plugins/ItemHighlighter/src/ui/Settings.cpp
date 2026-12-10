@@ -1,8 +1,21 @@
 #include "Highlighter.h"
 #include "ConfigKey.h"
 #include "RuleColor.h"
+#include <unordered_map>
 
 namespace items {
+
+namespace {
+
+enum class RuleListKind { Group, Ungrouped, Rule };
+
+struct RuleListRow {
+    RuleListKind kind;
+    int index;
+    int groupIndex = -1;
+};
+
+}
 
 void Highlighter::DrawSettings() {
     if (!ctx()->ImGuiContext)
@@ -234,37 +247,118 @@ void Highlighter::drawRuleList(float height) {
     PluginUi::BeginCard("rulesCard");
     const float top = ImGui::GetCursorPosY();
     PluginUi::Heading(ICON_FA_LIST, tr("Profile rules", "Правила профиля"));
-    auto& rules = profile().rules;
-    if (ImGui::Button(tr("+ Add rule", "+ Добавить правило"))) {
+    auto& current = profile();
+    auto& rules = current.rules;
+    auto& groups = current.ruleGroups;
+    const auto& style = ImGui::GetStyle();
+    const char* addRule = tr("+ Add rule", "+ Правило");
+    const char* addGroup = tr("+ Group", "+ Группа");
+    const float availableWidth = ImGui::GetContentRegionAvail().x;
+    if (ImGui::Button(addRule)) {
         rules.emplace_back();
         selectRule(static_cast<int>(rules.size()) - 1, true);
         markProfileChanged();
     }
+    if (availableWidth >= PluginUi::ButtonWidth(addRule) + style.ItemSpacing.x + PluginUi::ButtonWidth(addGroup))
+        ImGui::SameLine();
+    if (PluginUi::SubtleButton(addGroup)) {
+        nameInput.clear();
+        ImGui::OpenPopup("newRuleGroup");
+    }
+    std::string groupName;
+    if (drawRuleGroupNamePopup("newRuleGroup", groupName)) {
+        revealRuleGroup = current.addRuleGroup(std::move(groupName));
+        dirty = true;
+    }
 
-    if (!rules.empty()) {
-        const auto& style = ImGui::GetStyle();
+    std::vector<std::vector<int>> members;
+    std::vector<RuleListRow> rows;
+    if (!groups.empty()) {
+        std::unordered_map<int, size_t> slots;
+        slots.reserve(groups.size());
+        members.resize(groups.size() + 1);
+        for (size_t i = 0; i < groups.size(); ++i)
+            slots.emplace(groups[i].id, i);
+        for (int i = 0; i < static_cast<int>(rules.size()); ++i) {
+            const auto group = slots.find(rules[i].groupId);
+            members[group == slots.end() ? groups.size() : group->second].push_back(i);
+        }
+        rows.reserve(groups.size() + rules.size() + 1);
+        for (int i = 0; i < static_cast<int>(groups.size()); ++i) {
+            rows.push_back({RuleListKind::Group, i});
+            if (!groups[i].collapsed)
+                for (int index : members[i])
+                    rows.push_back({RuleListKind::Rule, index, i});
+        }
+        if (!members.back().empty()) {
+            rows.push_back({RuleListKind::Ungrouped, 0});
+            for (int index : members.back())
+                rows.push_back({RuleListKind::Rule, index});
+        }
+    }
+
+    const int rowCount = static_cast<int>(groups.empty() ? rules.size() : rows.size());
+    if (rowCount > 0) {
         const float rowHeight = ImGui::GetFrameHeightWithSpacing();
-        const float contentHeight = static_cast<float>(rules.size()) * rowHeight - style.ItemSpacing.y;
+        const float contentHeight = static_cast<float>(rowCount) * rowHeight - style.ItemSpacing.y;
         const float available = height - (ImGui::GetCursorPosY() - top) - 2.f * style.WindowPadding.y -
                                 2.f * style.ChildBorderSize;
         const float listHeight = std::min(contentHeight, std::max(3.f * rowHeight, available));
         ImGui::SetNextWindowContentSize({0.f, contentHeight});
-        if (revealRuleInList) {
-            const float bottom = (ruleIndex + 1) * rowHeight - style.ItemSpacing.y;
+        int reveal = -1;
+        if (groups.empty()) {
+            if (revealRuleInList)
+                reveal = ruleIndex;
+        } else if (revealRuleInList || revealRuleGroup) {
+            for (int i = 0; i < rowCount; ++i) {
+                const auto& row = rows[i];
+                if (revealRuleGroup ? row.kind == RuleListKind::Group && groups[row.index].id == revealRuleGroup
+                                    : row.kind == RuleListKind::Rule && row.index == ruleIndex) {
+                    reveal = i;
+                    break;
+                }
+            }
+        }
+        if (reveal >= 0) {
+            const float bottom = (reveal + 1) * rowHeight - style.ItemSpacing.y;
             ImGui::SetNextWindowScroll({-1.f, std::max(0.f, bottom - listHeight)});
         }
 
         int remove = -1;
+        int removeGroup = 0;
         if (ImGui::BeginChild("ruleRows", {0.f, listHeight})) {
             revealRuleInList = false;
+            revealRuleGroup = 0;
             ImGuiListClipper clipper;
-            clipper.Begin(static_cast<int>(rules.size()), rowHeight);
-            while (clipper.Step())
-                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
-                    if (drawRuleRow(rules[i], i))
-                        remove = i;
+            clipper.Begin(rowCount, rowHeight);
+            while (clipper.Step()) {
+                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+                    const auto row = groups.empty() ? RuleListRow{RuleListKind::Rule, i} : rows[i];
+                    if (row.kind == RuleListKind::Group) {
+                        if (drawRuleGroupRow(groups[row.index], members[row.index].size()))
+                            removeGroup = groups[row.index].id;
+                    } else if (row.kind == RuleListKind::Ungrouped) {
+                        ImGui::AlignTextToFramePadding();
+                        ImGui::TextDisabled("%s", tr("Ungrouped", "Без группы"));
+                    } else {
+                        const float indent = 2.f * style.ItemSpacing.x;
+                        if (row.groupIndex >= 0)
+                            ImGui::Indent(indent);
+                        if (drawRuleRow(rules[row.index], row.index,
+                                        row.groupIndex >= 0 && !groups[row.groupIndex].enabled))
+                            remove = row.index;
+                        if (row.groupIndex >= 0)
+                            ImGui::Unindent(indent);
+                    }
+                }
+            }
         }
         ImGui::EndChild();
+        if (removeGroup) {
+            current.removeRuleGroup(removeGroup);
+            revealRuleInList = true;
+            markProfileChanged(true);
+        }
         if (remove >= 0) {
             rules.erase(rules.begin() + remove);
             resetRuleEditorScroll |= ruleIndex == remove;
@@ -277,7 +371,88 @@ void Highlighter::drawRuleList(float height) {
     PluginUi::EndCard();
 }
 
-bool Highlighter::drawRuleRow(Rule& r, int i) {
+bool Highlighter::drawRuleGroupNamePopup(const char* popup, std::string& name) {
+    if (!ImGui::BeginPopup(popup))
+        return false;
+    ImGui::TextUnformatted(tr("Group name", "Название группы"));
+    if (ImGui::IsWindowAppearing())
+        ImGui::SetKeyboardFocusHere();
+    const bool enter = PluginUi::InputString("##groupName", "", nameInput, ImGuiInputTextFlags_EnterReturnsTrue |
+                                                                           ImGuiInputTextFlags_AutoSelectAll);
+    const auto first = nameInput.find_first_not_of(" \t\r\n");
+    const bool valid = first != nameInput.npos;
+    ImGui::BeginDisabled(!valid);
+    const bool saved = (ImGui::Button(tr("Save", "Сохранить")) || enter) && valid;
+    ImGui::EndDisabled();
+    if (saved) {
+        name = nameInput.substr(first, nameInput.find_last_not_of(" \t\r\n") - first + 1);
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(tr("Cancel", "Отмена")))
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+    return saved;
+}
+
+bool Highlighter::drawRuleGroupRow(RuleGroup& group, size_t count) {
+    ImGui::PushID("ruleGroups");
+    ImGui::PushID(group.id);
+    if (ImGui::Checkbox("##groupEnabled", &group.enabled))
+        markProfileChanged(true);
+    PluginUi::Tip(tr("Enable all active rules in this group", "Включить активные правила этой группы"));
+    ImGui::SameLine();
+    const auto& style = ImGui::GetStyle();
+    const float side = ImGui::GetFrameHeight();
+    const float width = std::max(1.f, ImGui::GetContentRegionAvail().x - 2 * (side + style.ItemSpacing.x));
+    ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[ImGuiCol_Header]);
+    if (ImGui::Button("##groupTitle", {width, side})) {
+        group.collapsed = !group.collapsed;
+        dirty = true;
+    }
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemVisible()) {
+        const std::string title = std::string(group.collapsed ? ICON_FA_ANGLE_RIGHT : ICON_FA_ANGLE_DOWN) +
+                                  "  " + group.name + "  (" + std::to_string(count) + ")";
+        auto pos = ImGui::GetItemRectMin();
+        pos.x += style.FramePadding.x;
+        pos.y += style.FramePadding.y;
+        const auto end = ImGui::GetItemRectMax();
+        if (pos.x < end.x) {
+            if (!group.enabled)
+                ImGui::PushStyleColor(ImGuiCol_Text, style.Colors[ImGuiCol_TextDisabled]);
+            ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), pos, end, end.x - style.FramePadding.x,
+                                      title.c_str(), nullptr, nullptr);
+            if (!group.enabled)
+                ImGui::PopStyleColor();
+        }
+    }
+    PluginUi::Tip(group.name.c_str());
+    ImGui::SameLine();
+    if (PluginUi::SubtleButton(ICON_FA_PEN "###renameGroup", {side, side})) {
+        nameInput = group.name;
+        ImGui::OpenPopup("renameRuleGroup");
+    }
+    PluginUi::Tip(tr("Rename group", "Переименовать группу"));
+    if (drawRuleGroupNamePopup("renameRuleGroup", group.name))
+        dirty = true;
+    ImGui::SameLine();
+    if (PluginUi::SubtleButton(ICON_FA_TRASH_CAN "###deleteGroup", {side, side}))
+        ImGui::OpenPopup("deleteRuleGroup");
+    PluginUi::Tip(tr("Delete group", "Удалить группу"));
+    const char* message = group.enabled
+                              ? tr("Delete this group? Its rules will become ungrouped.",
+                                   "Удалить группу? Её правила останутся без группы.")
+                              : tr("Delete this group? Its enabled rules will become active again.",
+                                   "Удалить группу? Её включённые правила снова станут активны.");
+    const bool remove = PluginUi::ConfirmPopup("deleteRuleGroup", message, tr("Delete", "Удалить"),
+                                               tr("Cancel", "Отмена"));
+    ImGui::PopID();
+    ImGui::PopID();
+    return remove;
+}
+
+bool Highlighter::drawRuleRow(Rule& r, int i, bool paused) {
     const float side = ImGui::GetFrameHeight();
     ImGui::PushID(i);
     if (ImGui::Checkbox("##enabled", &r.enabled))
@@ -312,10 +487,14 @@ bool Highlighter::drawRuleRow(Rule& r, int i) {
     float textX = iconX + iconSize + ImGui::GetStyle().ItemInnerSpacing.x;
     if (ImGui::IsItemVisible())
         drawRuleIcon(r, {iconX, pos.y + (side - iconSize) * .5f}, iconSize);
+    if (paused)
+        ImGui::PushStyleColor(ImGuiCol_Text, style.Colors[ImGuiCol_TextDisabled]);
     if (textX < pos.x + labelWidth)
         ImGui::RenderTextEllipsis(draw, {textX, pos.y + (side - ImGui::GetTextLineHeight()) * .5f},
                                   {pos.x + labelWidth, pos.y + side}, pos.x + labelWidth, title.c_str(),
                                   nullptr, nullptr);
+    if (paused)
+        ImGui::PopStyleColor();
     draw->PopClipRect();
     if (ImGui::IsItemHovered()) {
         if (!r.name.empty())

@@ -25,6 +25,7 @@ class Highlighter final : public PluginSDK::Plugin {
     WellOfSouls wellOfSouls;
     std::shared_ptr<const Frame> last;
     int ruleIndex = 0;
+    int revealRuleGroup = 0;
     bool revealRuleInList = true, resetRuleEditorScroll = true;
     bool ru = false, loaded = false, dirty = false, badConfig = false, failedSave = false;
     std::string search, nameInput;
@@ -65,6 +66,8 @@ class Highlighter final : public PluginSDK::Plugin {
     void selectRule(int index, bool reveal = false) {
         resetRuleEditorScroll |= ruleIndex != index || reveal;
         revealRuleInList |= reveal;
+        if (reveal)
+            revealRuleGroup = 0;
         ruleIndex = index;
     }
 
@@ -97,7 +100,10 @@ class Highlighter final : public PluginSDK::Plugin {
     void drawProfiles();
     void drawRulesTab();
     void drawRuleList(float height);
-    bool drawRuleRow(Rule& rule, int index);
+    bool drawRuleRow(Rule& rule, int index, bool paused = false);
+    bool drawRuleGroupRow(RuleGroup& group, size_t count);
+    bool drawRuleGroupNamePopup(const char* popup, std::string& name);
+    void drawRuleGroupPicker(Rule& rule);
     void drawRuleColors(Rule& r, float filterWidth, float paletteY, float available);
     void drawRuleEditor();
     void drawRuleConditions(Rule& r);

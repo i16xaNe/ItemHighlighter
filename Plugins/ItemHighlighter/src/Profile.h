@@ -2,6 +2,7 @@
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <set>
 #include <string>
 #include <vector>
@@ -74,6 +75,7 @@ struct Rule {
     std::vector<Criterion> criteria;
     std::string name;
     std::string uniqueItem;
+    int groupId = 0;
 
     void removeCriterionMod(const std::string& id) {
         std::erase_if(criteria, [&](Criterion& key) {
@@ -143,11 +145,13 @@ struct Rule {
                                                   enabled, conditions, maxLevel, rarity, minItemLevel,
                                                   minFreePrefixes, minFreeSuffixes, color, additionalColor,
                                                   markBest, criteria, minDangerous, dangerColor, name,
-                                                  uniqueItem, grantedSkill, minGrantedSkillLevel, corruption)
+                                                  uniqueItem, grantedSkill, minGrantedSkillLevel, corruption,
+                                                  groupId)
 
     friend void from_json(const json& j, Rule& rule) {
         Rule r;
         r.name = j.value("name", std::string{});
+        r.groupId = j.value("groupId", 0);
         r.category = j.value("category", std::string("Boots"));
         if (j.contains("bases"))
             j.at("bases").get_to(r.bases);
@@ -186,14 +190,61 @@ struct Rule {
     }
 };
 
+struct RuleGroup {
+    int id = 0;
+    std::string name;
+    bool enabled = true;
+    bool collapsed = false;
+    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(RuleGroup, id, name, enabled, collapsed)
+};
+
 struct Profile {
     std::string name;
     std::vector<Rule> rules;
     std::array<bool, 3> scopes{true, true, true};
-    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Profile, name, rules, scopes)
+    std::vector<RuleGroup> ruleGroups;
+    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Profile, name, rules, scopes, ruleGroups)
+
+    RuleGroup* findRuleGroup(int id) {
+        auto found = std::find_if(ruleGroups.begin(), ruleGroups.end(),
+                                  [=](const RuleGroup& group) { return group.id == id; });
+        return found == ruleGroups.end() ? nullptr : &*found;
+    }
+
+    int addRuleGroup(std::string name) {
+        int id = 1;
+        for (const auto& group : ruleGroups)
+            if (group.id >= id && group.id < std::numeric_limits<int>::max())
+                id = group.id + 1;
+        if (findRuleGroup(id)) {
+            id = 1;
+            while (findRuleGroup(id))
+                ++id;
+        }
+        ruleGroups.push_back({id, std::move(name)});
+        return id;
+    }
+
+    void removeRuleGroup(int id) {
+        std::erase_if(ruleGroups, [=](const RuleGroup& group) { return group.id == id; });
+        for (auto& rule : rules)
+            if (rule.groupId == id)
+                rule.groupId = 0;
+    }
+
+    void normalizeRuleGroups() {
+        std::set<int> groups;
+        std::erase_if(ruleGroups, [&](const RuleGroup& group) {
+            return group.id <= 0 || !groups.insert(group.id).second;
+        });
+        for (auto& rule : rules)
+            if (!groups.contains(rule.groupId))
+                rule.groupId = 0;
+    }
 };
 
 struct Settings {
+    static constexpr int groupedVersion = 3;
     int version = 2, active = 0, language = 0;
     std::vector<Profile> profiles;
     int fillTransparency = 89, borderTransparency = 2;
@@ -201,15 +252,20 @@ struct Settings {
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Settings, version, active, language, profiles,
                                                 fillTransparency, borderTransparency, wellOfSoulsTiers)
 
+    int fileVersion() const {
+        return std::any_of(profiles.begin(), profiles.end(),
+                           [](const Profile& p) { return !p.ruleGroups.empty(); }) ? groupedVersion : 2;
+    }
+
     void validate() {
-        if ((version != 1 && version != 2) || profiles.empty())
+        if (version < 1 || version > groupedVersion || profiles.empty())
             throw std::runtime_error("invalid settings");
-        version = 2;
         active = std::clamp(active, 0, static_cast<int>(profiles.size()) - 1);
         language = std::clamp(language, 0, 2);
         fillTransparency = std::clamp(fillTransparency, 0, 100);
         borderTransparency = std::clamp(borderTransparency, 0, 100);
-        for (auto& p : profiles)
+        for (auto& p : profiles) {
+            p.normalizeRuleGroups();
             for (auto& r : p.rules) {
                 r.level = std::clamp(r.level, 1, 100);
                 r.maxLevel = std::clamp(r.maxLevel, r.level, 100);
@@ -223,6 +279,8 @@ struct Settings {
                     r.additionalColor = Rule{}.additionalColor;
                 r.normalizeModifiers();
             }
+        }
+        version = fileVersion();
     }
 };
 

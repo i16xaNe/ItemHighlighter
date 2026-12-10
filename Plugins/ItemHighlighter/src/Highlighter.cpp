@@ -18,7 +18,9 @@ void writeSettings(const fs::path& path, const Settings& settings, bool replace 
     try {
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
         out.exceptions(std::ios::badbit | std::ios::failbit);
-        out << json(settings).dump(2);
+        json data = settings;
+        data["version"] = settings.fileVersion();
+        out << data.dump(2);
         out.close();
         const DWORD flags = MOVEFILE_WRITE_THROUGH | (replace ? MOVEFILE_REPLACE_EXISTING : 0);
         if (!MoveFileExW(temporary.c_str(), path.c_str(), flags))
@@ -63,7 +65,7 @@ void Highlighter::OnEnable(bool) {
         return;
     }
     settings = {};
-    settings.profiles.push_back(Profile{tr("Default", "Основной")});
+    settings.profiles.push_back(Profile{"Default"});
     try {
         if (fs::exists(profilesPath())) {
             std::ifstream in(profilesPath());

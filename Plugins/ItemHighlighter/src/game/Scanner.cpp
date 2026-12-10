@@ -31,9 +31,13 @@ void markWinners(std::vector<Highlight>& boxes, std::vector<uintptr_t>& previous
 
 Scanner::ScanProfile::ScanProfile(const Profile& source) : profile(source) {
     auto& common = rulesByCategory[anyType];
+    std::set<int> disabledGroups;
+    for (const auto& group : profile.ruleGroups)
+        if (!group.enabled)
+            disabledGroups.insert(group.id);
     for (size_t i = 0; i < profile.rules.size(); ++i) {
         const auto& rule = profile.rules[i];
-        if (!rule.enabled)
+        if (!rule.enabled || disabledGroups.contains(rule.groupId))
             continue;
         rulesByCategory[rule.category].push_back(i);
         active = true;

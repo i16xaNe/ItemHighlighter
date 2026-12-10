@@ -24,12 +24,15 @@ void removeDefaults(json& value, const json& defaults) {
 std::string compactConfiguration(const Settings& settings) {
     static const json settingsDefaults = Settings{};
     static const json profileDefaults = Profile{};
+    static const json ruleGroupDefaults = RuleGroup{};
     static const json ruleDefaults = json::object().get<Rule>();
     static const json conditionDefaults = Condition{};
     static const json criterionDefaults = Criterion{};
 
     json payload = settings;
     for (auto& profile : payload.at("profiles")) {
+        for (auto& group : profile.at("ruleGroups"))
+            removeDefaults(group, ruleGroupDefaults);
         for (auto& rule : profile.at("rules")) {
             for (auto& condition : rule.at("conditions"))
                 removeDefaults(condition, conditionDefaults);
@@ -45,7 +48,7 @@ std::string compactConfiguration(const Settings& settings) {
         removeDefaults(profile, profileDefaults);
     }
     removeDefaults(payload, settingsDefaults);
-    payload["version"] = settings.version;
+    payload["version"] = settings.fileVersion();
     return payload.dump();
 }
 

@@ -83,6 +83,7 @@ void Highlighter::drawRuleEditor() {
     }
     auto& r = rules.at(ruleIndex);
     PluginUi::Heading(ICON_FA_FILTER, r.name.empty() ? heading : r.name.c_str());
+    drawRuleGroupPicker(r);
     bool showConditions = false, showRanking = false;
     if (ImGui::BeginTabBar("ruleTabs")) {
         if (ImGui::BeginTabItem(tr("Conditions###conditions", "Условия###conditions"))) {
@@ -102,6 +103,47 @@ void Highlighter::drawRuleEditor() {
             drawRankingEditor(r, catalog.modifiersFor(r, cat->second));
     }
     PluginUi::EndCard();
+}
+
+void Highlighter::drawRuleGroupPicker(Rule& rule) {
+    auto& current = profile();
+    if (current.ruleGroups.empty())
+        return;
+    const char* label = tr("Group", "Группа");
+    const char* ungrouped = tr("Ungrouped", "Без группы");
+    const auto* group = current.findRuleGroup(rule.groupId);
+    std::string preview = group ? group->name : ungrouped;
+    if (group && !group->enabled)
+        preview += tr(" (off)", " (выкл.)");
+    PluginUi::LabelColumn column({label});
+    column.Row(label);
+    if (!ImGui::BeginCombo("##ruleGroup", preview.c_str()))
+        return;
+
+    auto option = [&](int id, const char* name) {
+        ImGui::PushID(id);
+        const bool selected = rule.groupId == id;
+        const bool picked = ImGui::Selectable(name, selected) && !selected;
+        if (selected)
+            ImGui::SetItemDefaultFocus();
+        ImGui::PopID();
+        return picked;
+    };
+    int pickedGroupId = rule.groupId;
+    if (option(0, ungrouped))
+        pickedGroupId = 0;
+    for (auto& choice : current.ruleGroups) {
+        if (option(choice.id, choice.name.c_str())) {
+            pickedGroupId = choice.id;
+            choice.collapsed = false;
+        }
+    }
+    ImGui::EndCombo();
+    if (pickedGroupId != rule.groupId) {
+        rule.groupId = pickedGroupId;
+        revealRuleInList = true;
+        markProfileChanged(true);
+    }
 }
 
 void Highlighter::drawRuleConditions(Rule& r) {
