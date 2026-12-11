@@ -485,6 +485,16 @@ void Highlighter::drawModifierGroup(Rule& r, const Category& category, int side)
                             cond.tier = t;
                             rollChanged();
                         }
+                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+                            const auto first = tierRollRange(category, cond.mod, t, 0);
+                            const auto second = tierRollRange(category, cond.mod, t, 1);
+                            if (first && second)
+                                ImGui::SetTooltip(tr("First value  %.7g–%.7g\nSecond value  %.7g–%.7g",
+                                                     "Первое значение  %.7g–%.7g\nВторое значение  %.7g–%.7g"),
+                                                  (*first)[0], (*first)[1], (*second)[0], (*second)[1]);
+                            else if (first)
+                                ImGui::SetTooltip("%.7g–%.7g", (*first)[0], (*first)[1]);
+                        }
                     }
                 ImGui::EndCombo();
             }
@@ -500,9 +510,8 @@ void Highlighter::drawModifierGroup(Rule& r, const Category& category, int side)
                     if (ImGui::InputFloat("##value", &cond.minimum, 0, 0, "%.2f"))
                         rollChanged();
                     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-                        if (auto floor = tierRollFloor(category, cond))
-                            ImGui::SetTooltip(tr("T%d starts at %.7g", "Минимум для T%d: %.7g"), cond.tier,
-                                              *floor);
+                        if (const auto range = tierRollRange(category, cond.mod, cond.tier, cond.component))
+                            ImGui::SetTooltip("T%d  %.7g–%.7g", cond.tier, (*range)[0], (*range)[1]);
                     if (def != category.mods.end() && def->second.values > 1) {
                         ImGui::SetNextItemWidth(-1);
                         if (PluginUi::Combo("##component", cond.component,

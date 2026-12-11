@@ -4,11 +4,19 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <string_view>
 #include <unordered_map>
 
 namespace items {
 inline constexpr char uniqueModIcon[] = "UniqueModDot";
 inline constexpr int implicitGroup = 4;
+inline constexpr char shieldsType[] = "Shields";
+inline constexpr std::array shieldSubtypes{"Crest Shields", "Targes", "Tower Shields"};
+
+inline bool isShieldSubtype(std::string_view category) {
+    return std::find(shieldSubtypes.begin(), shieldSubtypes.end(), category) != shieldSubtypes.end();
+}
+
 using Text = std::array<std::string, 2>;
 
 struct ModType {
@@ -48,6 +56,7 @@ struct Category {
     std::set<std::string> grantedSkills;
     std::map<std::string, int> defences;
     std::map<std::string, ModType> mods;
+    std::map<std::string, std::string> modifierAliases;
     std::unordered_map<std::string, std::vector<std::string>> groupsByStat;
     std::map<std::string, std::vector<std::string>> alternatives;
     std::unordered_map<std::string, int> sidesById;

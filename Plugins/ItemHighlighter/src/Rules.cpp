@@ -126,41 +126,46 @@ float displayRollValue(const ModType& type, const Roll& roll, int component) {
     return displayStatValue(type, roll.values.at(component + type.valueOffset), component);
 }
 
-std::optional<float> tierRollFloor(const Category& category, const Condition& condition) {
-    if (condition.tier <= 0 || condition.component < 0)
+std::optional<std::array<float, 2>> tierRollRange(const Category& category, const std::string& id,
+                                                 int tier, int component) {
+    if (tier <= 0 || component < 0)
         return {};
-    std::optional<float> floor;
-    auto include = [&](const std::string& id) {
-        auto it = category.mods.find(id);
-        if (it == category.mods.end() || condition.component >= it->second.values)
+    std::optional<std::array<float, 2>> bounds;
+    auto include = [&](const std::string& key) {
+        auto it = category.mods.find(key);
+        if (it == category.mods.end() || component >= it->second.values)
             return;
         const auto& mod = it->second;
-        size_t index = condition.component + mod.valueOffset;
+        size_t index = component + mod.valueOffset;
         for (const auto& range : mod.ranges) {
-            if (range.tier != condition.tier || index >= range.limits.size())
+            if (range.tier != tier || index >= range.limits.size())
                 continue;
             const auto& [a, b] = range.limits[index];
-            float low = std::min(displayStatValue(mod, a, condition.component),
-                                 displayStatValue(mod, b, condition.component));
-            if (!floor || low < *floor)
-                floor = low;
+            const float first = displayStatValue(mod, a, component);
+            const float second = displayStatValue(mod, b, component);
+            const float low = std::min(first, second);
+            const float high = std::max(first, second);
+            if (!bounds)
+                bounds = std::array{low, high};
+            else
+                bounds = std::array{std::min((*bounds)[0], low), std::max((*bounds)[1], high)};
         }
     };
-    if (auto family = category.alternatives.find(condition.mod); family != category.alternatives.end())
-        for (const auto& id : family->second)
-            include(id);
+    if (auto family = category.alternatives.find(id); family != category.alternatives.end())
+        for (const auto& key : family->second)
+            include(key);
     else
-        include(condition.mod);
-    return floor;
+        include(id);
+    return bounds;
 }
 
 bool clampTierMinimum(const Category& category, Condition& condition) {
     if (!condition.useMin)
         return false;
-    auto floor = tierRollFloor(category, condition);
-    if (!floor || condition.minimum >= *floor)
+    const auto range = tierRollRange(category, condition.mod, condition.tier, condition.component);
+    if (!range || condition.minimum >= (*range)[0])
         return false;
-    condition.minimum = *floor;
+    condition.minimum = (*range)[0];
     return true;
 }
 
@@ -477,7 +482,8 @@ bool usesCharacterLevel(const Rule& rule) {
 
 bool candidate(const Rule& rule, const std::string& category, const std::string& base, int level) {
     return rule.enabled && (!usesCharacterLevel(rule) || (level >= rule.level && level <= rule.maxLevel)) &&
-           (rule.category == anyType || rule.category == category) &&
+           (rule.category == anyType || rule.category == category ||
+            (rule.category == shieldsType && isShieldSubtype(category))) &&
            (rule.bases.empty() || rule.bases.contains(base));
 }
 

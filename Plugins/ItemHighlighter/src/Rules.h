@@ -26,7 +26,8 @@ using Rank = std::vector<RankValue>;
 
 float displayStatValue(const ModType& type, float value, int component);
 float displayRollValue(const ModType& type, const Roll& roll, int component);
-std::optional<float> tierRollFloor(const Category& category, const Condition& condition);
+std::optional<std::array<float, 2>> tierRollRange(const Category& category, const std::string& id,
+                                                 int tier, int component);
 bool clampTierMinimum(const Category& category, Condition& condition);
 bool accepts(const Category& category, const ModType& type, const Condition& c, const Roll& roll,
              int* matchedTier = nullptr);

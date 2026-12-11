@@ -1,10 +1,12 @@
 # Item Highlighter
 
-Current version **1.4.6** · [Release history](https://github.com/i16xaNe/ItemHighlighter/releases)
+Current version **1.4.7** · [Release history](https://github.com/i16xaNe/ItemHighlighter/releases)
 
 Item Highlighter draws a coloured border around matching items in your inventory, the open stash tab and the active **Buy or Sell** tab at an NPC vendor. You can scan a whole tab without hovering over each item. The plugin supports English and Russian.
 
 ## Install
+
+For Path of Exile 2 1.0, use Fixer **398** or newer.
 
 1. In Fixer, open **Plugins → Plugin Manager → Add from GitHub**.
 2. Paste `https://github.com/i16xaNe/ItemHighlighter` and click **Add**.
@@ -24,7 +26,7 @@ A new profile starts empty. To find boots with movement speed, create this rule.
 ## Rule settings
 
 - **Item filters** — choose an item type, bases, rarity and corruption status. For crafting, set the minimum number of free prefixes or suffixes. On supported equipment, you can also filter by item level and character level.
-- **Modifiers** — choose prefixes, suffixes or implicits and set a minimum tier or roll where available. **Minimum required** controls whether an item qualifies. **Minimum additional** controls when it gets the second colour. A Vaal Orb icon marks corrupted implicits.
+- **Modifiers** — choose prefixes, suffixes or implicits and set a minimum tier or roll where available. Hover a tier to see the roll range. **Minimum required** controls whether an item qualifies. **Minimum additional** controls when it gets the second colour. A Vaal Orb icon marks corrupted implicits.
 - **Unique items** — select **Unique** rarity and a named item to see its modifiers. On supported jewels you can select the specific passive or skill you want.
 - **Granted skills** — on Fixer **395 or newer**, you can filter an item by the skill it grants. Set a minimum base skill level from 1 to 20, or leave it at 0 to accept any level of that skill.
 - **Waystones** — choose the tiers you want and mark dangerous modifiers. When the configured number of dangerous mods matches, the warning colour takes priority.
@@ -46,12 +48,12 @@ On Fixer **396 or newer**, enable **Misc → The Well of Souls → Show modifier
 .\build.ps1 -Sdk 'C:\SDK\ExamplePlugin\POEFixer'
 ```
 
-The build writes `ItemHighlighter.dll` and `catalog.json` to `build\1.4.6\`. To build in Visual Studio, set `FixerSdk` to your SDK directory or place the SDK at `POEFixer\` in the repository root. Open `ItemHighlighter.sln` and build **Release | x64**. The output is in `build\vs\`.
+The build writes `ItemHighlighter.dll` and `catalog.json` to `build\1.4.7\`. To build in Visual Studio, set `FixerSdk` to your SDK directory or place the SDK at `POEFixer\` in the repository root. Open `ItemHighlighter.sln` and build **Release | x64**. The output is in `build\vs\`.
 
 <details>
 <summary>Updating the item catalog</summary>
 
-The catalog is bundled with the plugin. To regenerate it, use Fixer’s Russian text pack and the PoE 2 `base_items.min.json` and `mods.min.json` exports from [RePoE](https://repoe-fork.github.io/). The generator uses Fixer’s English base names when the English text pack is installed and RePoE’s names otherwise.
+The catalog for PoE 2 1.0 uses the item-class modifier tables and translations from Fixer 398 and the `base_items.min.json` and `mods.min.json` exports for game build 1.0.0.2. The exports use the RePoE format and are available from [ExileData](https://data.exiledata.dev/poe2/1.0.0.2/base_items.min.json). The generator uses Fixer’s English base names when its English text pack is installed and falls back to the export otherwise.
 
 ```powershell
 python .\tools\catalog\make_catalog.py 'C:\Fixer\Resources' .\Plugins\ItemHighlighter\catalog.json --base-items .\base_items.min.json --mods .\mods.min.json

@@ -46,6 +46,10 @@ void drawStar(ImDrawList* dl, ImVec2 center, float radius) {
 }
 
 std::string typeIcon(const std::string& category) {
+    if (isShieldSubtype(category))
+        return "TypeShields";
+    if (category == "Traps")
+        return "TypeAny";
     std::string name = "Type" + category;
     std::erase(name, ' ');
     return name;

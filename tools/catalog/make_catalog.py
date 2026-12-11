@@ -1,4 +1,4 @@
-"""Build the bilingual catalog from read-only Fixer resources and RePoE exports.
+"""Build the bilingual catalog from read-only Fixer resources and RePoE-format exports.
 
 Fixer's tables supply the modifier lists and tier numbers for each item class.
 The previous catalog can supply Russian labels when AutoCraft translations are absent.
@@ -32,6 +32,7 @@ def names(resources, locale, table="baseitemtypes"):
 
 
 DEFENCE_CATEGORIES = {"Body Armours", "Gloves", "Boots", "Helmets"}
+SHIELD_SUBTYPES = {"Crest Shields", "Targes", "Tower Shields"}
 
 ABYSS_RU = {
     "MapAbyssalOverrun": "В области # дополнительных Бездн. Область захвачена Бездной. Из Бездн появляются 3 дополнительных редких монстра",
@@ -487,6 +488,26 @@ def add_granted_skills(result, items, en, ru):
                 by_base[path] = known
 
 
+def modifier_aliases(previous, current):
+    by_identity = {}
+    for key, mod in current.items():
+        for id_ in mod["tiers"]:
+            identity = (mod["affix"], tuple(mod["stats"]), id_)
+            by_identity.setdefault(identity, set()).add(key)
+    aliases = {}
+    for key, mod in previous.get("mods", {}).items():
+        if key in current:
+            continue
+        matches = set().union(*(by_identity.get((mod["affix"], tuple(mod["stats"]), id_), ())
+                                for id_ in mod["tiers"]))
+        if len(matches) == 1:
+            aliases[key] = matches.pop()
+    for key, target in previous.get("modifierAliases", {}).items():
+        if key not in current and (mapped := aliases.get(target, target)) in current:
+            aliases.setdefault(key, mapped)
+    return aliases
+
+
 def generate(resources, base_items, mod_export, previous_catalog):
     folder = resources / "mod_categories"
     icon_dir = Path(__file__).resolve().parents[2] / "Plugins/ItemHighlighter/resources/icons"
@@ -495,9 +516,15 @@ def generate(resources, base_items, mod_export, previous_catalog):
                        for stat in stats}
     locale_file = resources / "autocraft/i18n/ru.json"
     local = read(locale_file) if locale_file.is_file() else {}
-    previous_categories = previous_catalog.get("categories", {})
+    previous_categories = previous_catalog.get("categories", {}).copy()
+    for category in SHIELD_SUBTYPES:
+        previous_categories.setdefault(category, previous_categories.get("Shields", {}))
     index = read(folder / "base_index.min.json")
     items, mods = read(base_items), read(mod_export)
+    bases_by_category = {}
+    for path, category in sorted(index.items()):
+        if items[path].get("release_state") != "unreleased":
+            bases_by_category.setdefault(category, []).append(path)
     if (resources / "text/en/catalog.json").is_file():
         en = names(resources, "en")
     else:
@@ -523,38 +550,40 @@ def generate(resources, base_items, mod_export, previous_catalog):
             continue
         data = read(path)
         cat = data["category"]
+        # A category file can remain installed after its bases move to other classes.
+        if cat not in bases_by_category:
+            continue
         previous_mods = previous_categories.get(cat, {}).get("mods", {})
         entry = {"ru": local.get("categories", {}).get(cat, class_names.get(data["itemClass"], cat)),
                  "bases": {}, "mods": {}}
         result["categories"][cat] = entry
         category_templates = {"Waystones": map_templates, "Tablet": tablet_templates}.get(cat, templates)
-        for base, category in sorted(index.items()):
-            if category == cat:
-                item = items[base]
-                name = en.get(base, item["name"]).removeprefix("[DNT] ")
-                entry["bases"][base] = [name, ru.get(base, name).removeprefix("[DNT] ")]
-                if item["name"].startswith("Runeforged "):
-                    continue
-                sprite = item["visual_identity"]["dds_file"].removesuffix(".dds") + ".png"
-                lines = [[], []]
-                for key in item["implicits"]:
-                    mod = mods[key]
-                    if mod.get("text"):
-                        text = plain_text(mod["text"])
-                        lines[0].append(text)
-                        lines[1].append(translated_stat(mod, templates, text))
-                skills = item.get("skills_granted") or []
-                if skills:
-                    for locale, lookup in enumerate((en, ru)):
-                        skill_names = [lookup.get(skill, items[skill]["name"]).removeprefix("[DNT] ") for skill in skills]
-                        heading = (("Grants skill: ", "Дарует умение: ") if len(skills) == 1
-                                   else ("Possible skills: ", "Возможные умения: "))
-                        lines[locale].append(heading[locale] + ", ".join(skill_names))
-                if description := item["properties"].get("description"):
-                    for locale in lines:
-                        locale.append(plain_text(description))
-                details[base] = [art.get(sprite, -1), (item.get("requirements") or {}).get("level") or 0,
-                                 ["\n".join(locale) for locale in lines], base_stats(item, mods)]
+        for base in bases_by_category[cat]:
+            item = items[base]
+            name = en.get(base, item["name"]).removeprefix("[DNT] ")
+            entry["bases"][base] = [name, ru.get(base, name).removeprefix("[DNT] ")]
+            if item["name"].startswith("Runeforged "):
+                continue
+            sprite = item["visual_identity"]["dds_file"].removesuffix(".dds") + ".png"
+            lines = [[], []]
+            for key in item["implicits"]:
+                mod = mods[key]
+                if mod.get("text"):
+                    text = plain_text(mod["text"])
+                    lines[0].append(text)
+                    lines[1].append(translated_stat(mod, templates, text))
+            skills = item.get("skills_granted") or []
+            if skills:
+                for locale, lookup in enumerate((en, ru)):
+                    skill_names = [lookup.get(skill, items[skill]["name"]).removeprefix("[DNT] ") for skill in skills]
+                    heading = (("Grants skill: ", "Дарует умение: ") if len(skills) == 1
+                               else ("Possible skills: ", "Возможные умения: "))
+                    lines[locale].append(heading[locale] + ", ".join(skill_names))
+            if description := item["properties"].get("description"):
+                for locale in lines:
+                    locale.append(plain_text(description))
+            details[base] = [art.get(sprite, -1), (item.get("requirements") or {}).get("level") or 0,
+                             ["\n".join(locale) for locale in lines], base_stats(item, mods)]
         if cat in DEFENCE_CATEGORIES:
             entry["defences"] = {base: defence_mask(items[base]) for base in entry["bases"]}
         mod_tags = {}
@@ -600,7 +629,7 @@ def generate(resources, base_items, mod_export, previous_catalog):
                         if old_row:
                             variants.extend(old_row[2][1:])
                     names_for_tier = list(dict.fromkeys([t.get("name", ""), *(name for name in variants if name)]))
-                    block["tiers"][t["id"]] = [t["tier"], t["hash32"], names_for_tier, t.get("values", [])[:2]]
+                    block["tiers"][t["id"]] = [t["tier"], t["hash32"], names_for_tier, t.get("values", [])]
         if cat == "Waystones":
             for block in entry["mods"].values():
                 families = {tier_id.rstrip("0123456789") for tier_id in block["tiers"]}
@@ -638,8 +667,13 @@ def generate(resources, base_items, mod_export, previous_catalog):
         defence = sum((properties.get(stat) or {}).get("max", 0) for stat in ("armour", "evasion", "energy_shield", "ward"))
         if defence:
             detail.append(defence)
-    add_item_implicits(result["categories"], items, mods, resources, equipment_icons)
-    add_display_units(result["categories"], negative_display_stats(resources))
+    categories = result["categories"]
+    add_item_implicits(categories, items, mods, resources, equipment_icons)
+    add_display_units(categories, negative_display_stats(resources))
+    for cat, entry in categories.items():
+        previous = previous_categories.get(cat, {})
+        if aliases := modifier_aliases(previous, entry["mods"]):
+            entry["modifierAliases"] = aliases
     add_granted_skills(result, items, en, ru)
     result["uniqueItems"] = read(Path(__file__).with_name("unique_items.json"))
     return result
@@ -649,10 +683,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("resources", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--base-items", required=True, type=Path, help="RePoE PoE 2 base_items export")
-    parser.add_argument("--mods", required=True, type=Path, help="RePoE PoE 2 mods export")
+    parser.add_argument("--base-items", required=True, type=Path, help="PoE 2 base_items export in RePoE format")
+    parser.add_argument("--mods", required=True, type=Path, help="PoE 2 mods export in RePoE format")
     parser.add_argument("--previous-catalog", type=Path,
-                        help="Reuse existing translations if Fixer's AutoCraft language bundle is absent")
+                        help="Reuse translations and migrate modifier IDs from an existing catalog")
     args = parser.parse_args()
     previous = args.previous_catalog or args.output
     catalog = generate(args.resources, args.base_items, args.mods, read(previous) if previous.is_file() else {})

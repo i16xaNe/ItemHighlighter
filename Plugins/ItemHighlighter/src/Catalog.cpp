@@ -123,16 +123,26 @@ void readCategory(Catalog& catalog, const std::string& key, const json& data) {
     }
     for (const auto& [modId, def] : data.at("mods").items())
         readModifier(category, modId, def);
+    if (data.contains("modifierAliases"))
+        data.at("modifierAliases").get_to(category.modifierAliases);
 }
 
-Category makeAnyCategory(const std::map<std::string, Category>& categories) {
+Category combineCategories(const std::map<std::string, Category>& categories, bool shieldsOnly = false) {
     Category all;
-    all.ru = "Любой тип";
+    all.ru = shieldsOnly ? "Щиты" : "Любой тип";
     for (const auto& [key, cat] : categories) {
+        if (shieldsOnly && !isShieldSubtype(key))
+            continue;
         all.hasImplicits |= cat.hasImplicits;
         all.poolIds.insert(all.poolIds.end(), cat.poolIds.begin(), cat.poolIds.end());
         all.bases.insert(cat.bases.begin(), cat.bases.end());
         all.defences.insert(cat.defences.begin(), cat.defences.end());
+        all.grantedSkills.insert(cat.grantedSkills.begin(), cat.grantedSkills.end());
+        for (const auto& [oldId, newId] : cat.modifierAliases) {
+            auto [alias, added] = all.modifierAliases.emplace(oldId, newId);
+            if (!added && alias->second != newId)
+                alias->second.clear();
+        }
         for (const auto& [hash, sides] : cat.sidesByHash)
             all.sidesByHash[hash] |= sides;
         for (const auto& [id, sides] : cat.sidesById)
@@ -164,6 +174,12 @@ Category makeAnyCategory(const std::map<std::string, Category>& categories) {
                     combined.ranges.push_back(range);
         }
     }
+    std::erase_if(all.modifierAliases, [&](const auto& alias) {
+        return all.mods.contains(alias.first) || !all.mods.contains(alias.second);
+    });
+    if (shieldsOnly)
+        return all;
+
     std::map<std::tuple<int, bool, std::string>, std::vector<std::string>> families;
     for (auto& [id, mod] : all.mods) {
         std::string label = mod.text[0];
@@ -259,7 +275,11 @@ Catalog Catalog::load(const std::filesystem::path& path) {
         readCategory(catalog, key, data);
     if (catalog.categories.empty())
         throw std::runtime_error("empty catalog");
-    catalog.categories.emplace(anyType, makeAnyCategory(catalog.categories));
+    catalog.categories.emplace(anyType, combineCategories(catalog.categories));
+    if (!catalog.categories.contains(shieldsType) &&
+        std::any_of(shieldSubtypes.begin(), shieldSubtypes.end(),
+                    [&](const char* type) { return catalog.categories.contains(type); }))
+        catalog.categories.emplace(shieldsType, combineCategories(catalog.categories, true));
     if (file.contains("uniqueItems"))
         for (const auto& [slug, entry] : file.at("uniqueItems").items())
             readUniqueItem(catalog, slug, entry);
@@ -268,7 +288,15 @@ Catalog Catalog::load(const std::filesystem::path& path) {
 
 bool Catalog::migrateVariants(Rule& rule) const {
     bool changed = false;
+    const auto category = categories.find(rule.category);
     auto canonical = [&](const std::string& key) -> const std::string& {
+        if (category != categories.end()) {
+            const auto& aliases = category->second.modifierAliases;
+            if (const auto alias = aliases.find(key); alias != aliases.end()) {
+                changed = true;
+                return alias->second;
+            }
+        }
         auto it = renamedVariants.find(key);
         if (it == renamedVariants.end() || it->second == key)
             return key;
@@ -279,8 +307,10 @@ bool Catalog::migrateVariants(Rule& rule) const {
         condition.mod = canonical(condition.mod);
     for (auto& criterion : rule.criteria) {
         criterion.mod = canonical(criterion.mod);
-        if (std::any_of(criterion.members.begin(), criterion.members.end(),
-                        [&](const auto& member) { return renamedVariants.contains(member); })) {
+        if (std::any_of(criterion.members.begin(), criterion.members.end(), [&](const auto& member) {
+                return renamedVariants.contains(member) ||
+                       (category != categories.end() && category->second.modifierAliases.contains(member));
+            })) {
             std::set<std::string> members;
             for (const auto& member : criterion.members)
                 members.insert(canonical(member));

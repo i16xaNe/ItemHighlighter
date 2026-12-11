@@ -40,6 +40,9 @@ Scanner::ScanProfile::ScanProfile(const Profile& source) : profile(source) {
         if (!rule.enabled || disabledGroups.contains(rule.groupId))
             continue;
         rulesByCategory[rule.category].push_back(i);
+        if (rule.category == shieldsType)
+            for (const char* child : shieldSubtypes)
+                rulesByCategory[child].push_back(i);
         active = true;
         needsCharacterLevel |= usesCharacterLevel(rule);
         includesUnknown |= rule.category == anyType && rule.bases.empty();
