@@ -2,6 +2,7 @@
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
 #include <set>
 #include <string>
@@ -104,8 +105,16 @@ struct Rule {
 
     void normalizeModifiers() {
         std::set<std::string> keys;
+        // After a catalog migration two old IDs may resolve to the same modifier.
+        // Do not let a disabled copy mask a later enabled condition.
+        std::set<std::string> active;
+        for (const auto& c : conditions)
+            if (c.enabled)
+                active.insert(c.mod);
         std::array<bool, 3> mergedRoles{};
         std::erase_if(conditions, [&](const Condition& condition) {
+            if (!condition.enabled && active.contains(condition.mod))
+                return true;
             const bool duplicate = !keys.insert(condition.mod).second;
             if (duplicate && condition.enabled)
                 mergedRoles[static_cast<size_t>(condition.role)] = true;
@@ -232,6 +241,12 @@ struct Profile {
                 rule.groupId = 0;
     }
 
+    void duplicateRule(size_t index, const std::string& title) {
+        auto copy = rules.at(index);
+        copy.name = title;
+        rules.insert(rules.begin() + index + 1, std::move(copy));
+    }
+
     void normalizeRuleGroups() {
         std::set<int> groups;
         std::erase_if(ruleGroups, [&](const RuleGroup& group) {
@@ -248,9 +263,12 @@ struct Settings {
     int version = 2, active = 0, language = 0;
     std::vector<Profile> profiles;
     int fillTransparency = 89, borderTransparency = 2;
+    static constexpr float defaultBorderWidth = 2.4f;
+    float borderWidth = defaultBorderWidth;
     bool wellOfSoulsTiers = false;
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Settings, version, active, language, profiles,
-                                                fillTransparency, borderTransparency, wellOfSoulsTiers)
+                                                fillTransparency, borderTransparency, wellOfSoulsTiers,
+                                                borderWidth)
 
     int fileVersion() const {
         return std::any_of(profiles.begin(), profiles.end(),
@@ -264,6 +282,7 @@ struct Settings {
         language = std::clamp(language, 0, 2);
         fillTransparency = std::clamp(fillTransparency, 0, 100);
         borderTransparency = std::clamp(borderTransparency, 0, 100);
+        borderWidth = std::isfinite(borderWidth) ? std::clamp(borderWidth, 0.f, 10.f) : defaultBorderWidth;
         for (auto& p : profiles) {
             p.normalizeRuleGroups();
             for (auto& r : p.rules) {

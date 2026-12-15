@@ -1,4 +1,5 @@
 #include "Highlighter.h"
+#include "ui/ItemIcons.h"
 #include <fstream>
 
 namespace items {
@@ -60,6 +61,13 @@ void Highlighter::OnEnable(bool) {
     ru = ctx()->Lang.UiLanguage() == "ru";
     try {
         catalog = Catalog::load(DirectoryPath() / "catalog.json");
+        for (auto& [slug, item] : catalog.uniques) {
+            if (item.icon.empty() && !item.bases.empty()) {
+                auto category = catalog.categoryOfBase.find(*item.bases.begin());
+                if (category != catalog.categoryOfBase.end())
+                    item.icon = typeIcon(category->second);
+            }
+        }
     } catch (const std::exception&) {
         ctx()->Log.Error("Item Highlighter: catalog.json missing or unreadable");
         return;
@@ -100,8 +108,14 @@ bool Highlighter::refreshSettingsRules(Settings& config) {
             changed |= catalog.migrateVariants(rule);
             if (auto it = catalog.categories.find(rule.category); it != catalog.categories.end()) {
                 const auto& mods = catalog.modifiersFor(rule, it->second);
-                for (auto& condition : rule.conditions)
+                for (auto& condition : rule.conditions) {
+                    auto def = mods.mods.find(condition.mod);
+                    if (condition.component && def != mods.mods.end() && def->second.values == 1) {
+                        condition.component = 0;
+                        changed = true;
+                    }
                     changed |= clampTierMinimum(mods, condition);
+                }
             }
         }
     return changed;

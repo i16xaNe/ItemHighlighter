@@ -173,7 +173,10 @@ inline ItemDetails readDetails(const PluginSDK::Context& ctx, const PluginSDK::I
                       &mods.CrucibleMods}) {
         if (!result.identified && list != &mods.ImplicitMods)
             continue;
-        for (auto& m : *list)
+        for (auto& m : *list) {
+            // Some snapshots only expose the stat key through the ID field.
+            if (m.StatKey.empty() && m.Name.empty() && m.Id.starts_with("map_"))
+                m.StatKey = m.Id;
             result.rolls.push_back({std::move(m.Id),
                                     m.Hash32,
                                     {m.Value0, m.Value1},
@@ -183,6 +186,7 @@ inline ItemDetails readDetails(const PluginSDK::Context& ctx, const PluginSDK::I
                                     list == &mods.ExplicitMods,
                                     list == &mods.ImplicitMods,
                                     list == &mods.EnchantMods});
+        }
     }
     return result;
 }

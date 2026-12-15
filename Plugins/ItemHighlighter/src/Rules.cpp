@@ -126,8 +126,8 @@ float displayRollValue(const ModType& type, const Roll& roll, int component) {
     return displayStatValue(type, roll.values.at(component + type.valueOffset), component);
 }
 
-std::optional<std::array<float, 2>> tierRollRange(const Category& category, const std::string& id,
-                                                 int tier, int component) {
+std::optional<std::array<float, 2>> tierRollRange(const Category& category, const std::string& id, int tier,
+                                                  int component) {
     if (tier <= 0 || component < 0)
         return {};
     std::optional<std::array<float, 2>> bounds;
@@ -326,6 +326,29 @@ bool fitsFreeSlots(const Rule& rule, const std::string& categoryKey, const Categ
     }
     return (!rule.minFreePrefixes || prefixCapacity - prefixes - unknown >= rule.minFreePrefixes) &&
            (!rule.minFreeSuffixes || suffixCapacity - suffixes - unknown >= rule.minFreeSuffixes);
+}
+
+int possibleRequired(const Rule& rule, const Category& category) {
+    int prefixes = 0, suffixes = 0, other = 0;
+    for (const auto& c : rule.conditions) {
+        if (!c.enabled || c.role != ModRole::Required)
+            continue;
+        auto found = category.mods.find(c.mod);
+        if (found == category.mods.end())
+            continue;
+        if (found->second.generation == 1)
+            ++prefixes;
+        else if (found->second.generation == 2)
+            ++suffixes;
+        else
+            ++other;
+    }
+    if (rule.category == "Tablet" && !rule.isUnique()) {
+        const int cap = rule.rarity == 0 ? 0 : rule.rarity == 1 ? 1 : 2;
+        prefixes = std::min(prefixes, std::max(0, cap - rule.minFreePrefixes));
+        suffixes = std::min(suffixes, std::max(0, cap - rule.minFreeSuffixes));
+    }
+    return prefixes + suffixes + other;
 }
 
 bool matchesDanger(const Rule& rule, const Category& category, const std::vector<Roll>& rolls) {

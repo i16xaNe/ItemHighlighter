@@ -63,7 +63,7 @@ class Scanner {
     struct Cached {
         std::string path;
         bool identified, snapshotCorrupted;
-        int revision;
+        int revision, inventory, rarity, itemLevel, craftedModCount;
         ItemDetails details;
         Clock::time_point readAt;
     };

@@ -186,12 +186,9 @@ std::string Highlighter::baseSummary(const Category& category, const Rule& r) co
 
 std::vector<Choice> Highlighter::baseChoices(const Category& c, const Rule& r) const {
     std::vector<Choice> options;
-    for (auto& [path, names] : c.bases) {
-        if (names[0].starts_with("Runeforged ") ||
-            (!catalog.baseDetails.empty() && !catalog.baseDetails.contains(path)))
-            continue;
+    options.reserve(c.bases.size());
+    for (const auto& [path, names] : c.bases)
         options.push_back({path, names[ru]});
-    }
     if (r.category == "Waystones") {
         for (auto& opt : options)
             if (int tier = waystoneTier(opt.id))
@@ -216,8 +213,12 @@ std::vector<Choice> Highlighter::baseChoices(const Category& c, const Rule& r) c
                 opt.label += tr(" · Variant ", " · Вариант ") + std::to_string(++sequence[opt.label]);
         sortChoices(options, ru);
         if (r.category != anyType && !catalog.baseDetails.empty()) {
+            const auto defence = [&](const Choice& choice) {
+                const auto it = catalog.baseDetails.find(choice.id);
+                return it == catalog.baseDetails.end() ? 0 : it->second.defence;
+            };
             std::stable_sort(options.begin(), options.end(), [&](const Choice& a, const Choice& b) {
-                return catalog.baseDetails.at(a.id).defence > catalog.baseDetails.at(b.id).defence;
+                return defence(a) > defence(b);
             });
         }
     }
@@ -339,7 +340,10 @@ void Highlighter::chooseBases(Rule& r, const Category& c) {
         }
         ImGui::PopID();
     };
-    auto matches = [&](const Choice& opt) { return contains(opt.label, query) || contains(opt.id, query); };
+    auto matches = [&](const Choice& opt) {
+        return query.empty() || contains(opt.label, query) || contains(opt.id, query) ||
+               contains(c.bases.at(opt.id)[!ru], query);
+    };
     bool found = false;
     if (c.defences.empty()) {
         for (const auto& opt : options)
@@ -437,7 +441,8 @@ bool Highlighter::select(const char* id, const std::string& preview, std::string
                     found |= grouped && query.empty();
                 }
                 if (!showSection ||
-                    (!matchesSection && !contains(option.label, query) && !contains(option.id, query)))
+                    (!matchesSection && !contains(option.label, query) && !contains(option.id, query) &&
+                     (!option.unique || !contains(option.unique->name[!ru], query))))
                     continue;
                 found = true;
                 ImGui::PushID(option.id.c_str());

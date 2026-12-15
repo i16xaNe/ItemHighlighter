@@ -48,7 +48,9 @@ void drawStar(ImDrawList* dl, ImVec2 center, float radius) {
 std::string typeIcon(const std::string& category) {
     if (isShieldSubtype(category))
         return "TypeShields";
-    if (category == "Traps")
+    if (category == "Sanctified Relics")
+        return "TypeRelics";
+    if (category == "Traps" || category == "Fishing Rods")
         return "TypeAny";
     std::string name = "Type" + category;
     std::erase(name, ' ');
@@ -114,8 +116,8 @@ void Highlighter::drawModIcon(const std::string& icon, ImVec2 pos, float size, i
 }
 
 void Highlighter::drawRuleIcon(const Rule& rule, ImVec2 pos, float size) {
-    if (auto unique = catalog.selectedUnique(rule); unique && unique->sprite >= 0) {
-        drawModIcon("UniqueItems", pos, size, unique->sprite);
+    if (auto unique = catalog.selectedUnique(rule); unique && !unique->icon.empty()) {
+        drawModIcon(unique->icon, pos, size, unique->sprite);
         return;
     }
     if (!rule.bases.empty()) {
@@ -131,9 +133,9 @@ void Highlighter::drawRuleIcon(const Rule& rule, ImVec2 pos, float size) {
 void Highlighter::drawUniqueTooltip(const Catalog::UniqueItem& item) {
     if (!ImGui::BeginTooltip())
         return;
-    if (item.sprite >= 0) {
+    if (!item.icon.empty()) {
         const float side = ImGui::GetFontSize() * 4.f;
-        drawModIcon("UniqueItems", ImGui::GetCursorScreenPos(), side, item.sprite);
+        drawModIcon(item.icon, ImGui::GetCursorScreenPos(), side, item.sprite);
         ImGui::Dummy({side, side});
         ImGui::SameLine();
     }

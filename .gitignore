@@ -9,3 +9,4 @@
 *.pdb
 *.lib
 *.exp
+__pycache__/

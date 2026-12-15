@@ -100,7 +100,7 @@ class Highlighter final : public PluginSDK::Plugin {
     void drawProfiles();
     void drawRulesTab();
     void drawRuleList(float height);
-    bool drawRuleRow(Rule& rule, int index, bool paused = false);
+    bool drawRuleRow(Rule& rule, int index, bool paused, int& duplicate);
     bool drawRuleGroupRow(RuleGroup& group, size_t count);
     bool drawRuleGroupNamePopup(const char* popup, std::string& name);
     void drawRuleGroupPicker(Rule& rule);

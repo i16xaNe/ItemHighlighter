@@ -233,14 +233,13 @@ void Highlighter::drawRuleConditions(Rule& r) {
                 std::vector<Choice> options;
                 for (const auto& [slug, item] : catalog.uniques)
                     if (catalog.offersUnique(item, r))
-                        options.push_back(
-                            {slug, item.name[ru], item.sprite >= 0 ? "UniqueItems" : "", &item});
+                        options.push_back({slug, item.name[ru], item.icon, &item});
                 sortChoices(options, ru);
                 options.insert(options.begin(), Choice{"", any});
                 return options;
             };
             if (select("##uniqueItem", label, r.uniqueItem, choices,
-                       unique && unique->sprite >= 0 ? "UniqueItems" : "", unique ? unique->sprite : -1)) {
+                       unique ? unique->icon : "", unique ? unique->sprite : -1)) {
                 pruneModifiers(r, catalog.modifiersFor(r, c));
                 markProfileChanged();
             }
@@ -350,11 +349,29 @@ void Highlighter::drawRuleConditions(Rule& r) {
         ImGui::PopID();
         ImGui::PopID();
         const auto& mods = catalog.modifiersFor(r, c);
+        if (!r.conditions.empty() || r.minRequired) {
+            const int possible = possibleRequired(r, mods);
+            if (r.minRequired > possible) {
+                ImGui::PushStyleColor(ImGuiCol_Text, roleInk(ModRole::Dangerous));
+                ImGui::TextWrapped(tr("No matches possible. Required: %d, available: %d.",
+                                      "Правило не сработает. Нужно совпадений: %d, доступно: %d."),
+                                   r.minRequired, possible);
+                ImGui::PopStyleColor();
+            } else if (r.category == "Tablet" && !r.isUnique() && possible) {
+                if (!r.minRequired)
+                    PluginUi::Hint(tr("At zero, required mods do not filter tablets.",
+                                      "При нуле обязательные моды не влияют на отбор плиток."));
+                else
+                    ImGui::TextDisabled(tr("Required matches: %d. A rare tablet has up to two suffixes.",
+                                           "Нужно совпадений: %d. У редкой плитки до двух суффиксов."),
+                                        r.minRequired);
+            }
+        }
         if (auto unique = catalog.selectedUnique(r)) {
             drawModifierGroup(r, mods, 3);
             if (unique->partial)
-                PluginUi::Hint(tr("Some random modifiers are missing from the catalog.",
-                                  "Для этого предмета в каталоге есть только часть случайных модов."));
+                PluginUi::Hint(tr("Some modifiers are shown only in the tooltip and cannot be filtered.",
+                                  "Часть свойств видна только в подсказке. Фильтр по ним недоступен."));
             if (mods.mods.empty())
                 PluginUi::Hint(tr("No verified modifiers for this unique. You can filter by its name.",
                                   "Для этого предмета нет подтверждённых модов. Доступен фильтр по имени."));
@@ -571,7 +588,7 @@ void Highlighter::drawModifierGroup(Rule& r, const Category& category, int side)
                       : side == 1             ? tr("+ Add prefix", "+ Добавить префикс")
                                               : tr("+ Add suffix", "+ Добавить суффикс");
     if (select("##newMod", add, addition, availableMods)) {
-        if ((r.category == anyType || side == 3) && r.conditions.empty() && !r.minRequired) {
+        if ((r.category == anyType || r.category == "Tablet" || side == 3) && r.conditions.empty() && !r.minRequired) {
             r.minRequired = 1;
             r.clampMinima();
         }

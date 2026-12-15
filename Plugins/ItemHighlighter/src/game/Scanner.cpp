@@ -130,7 +130,10 @@ void Scanner::clearCache() {
 const ItemDetails* Scanner::cachedDetails(const Visible& visible, Clock::time_point now, int& reads) {
     const auto& item = *visible.item;
     const auto found = cache.find(item.Address);
-    const bool sameItem = found != cache.end() && found->second.path == item.Path &&
+    const bool sameItem = found != cache.end() && found->second.path == visible.path &&
+                          found->second.inventory == visible.inventory &&
+                          found->second.rarity == item.Rarity && found->second.itemLevel == item.ItemLevel &&
+                          found->second.craftedModCount == item.CraftedModCount &&
                           found->second.identified == item.IsIdentified &&
                           found->second.snapshotCorrupted == item.IsCorrupted &&
                           found->second.revision == visible.revision;
@@ -138,10 +141,9 @@ const ItemDetails* Scanner::cachedDetails(const Visible& visible, Clock::time_po
         return &found->second.details;
     if (reads >= maxReadsPerScan)
         return sameItem ? &found->second.details : nullptr;
-    auto entry = cache
-                     .insert_or_assign(item.Address, Cached{item.Path, item.IsIdentified, item.IsCorrupted,
-                                                            visible.revision, readDetails(*ctx, item), now})
-                     .first;
+    Cached current{visible.path, item.IsIdentified, item.IsCorrupted, visible.revision, visible.inventory,
+                   item.Rarity, item.ItemLevel, item.CraftedModCount, readDetails(*ctx, item), now};
+    auto entry = cache.insert_or_assign(item.Address, std::move(current)).first;
     ++reads;
     return &entry->second.details;
 }
@@ -181,7 +183,8 @@ void Scanner::collectVisibleItems(const PluginSDK::Inventory& inv, Scope scope, 
             continue;
         std::string path = it.Path;
         auto found = catalog->categoryOfBase.find(path);
-        if (npc && found == catalog->categoryOfBase.end() && !path.starts_with("Metadata/Items/")) {
+        if (found == catalog->categoryOfBase.end() && (npc || !it.IsCurrency) &&
+            !path.starts_with("Metadata/Items/")) {
             auto entityPath = ctx->Inventory.ReadItemPath(it.Address);
             if (!entityPath.empty()) {
                 path = std::move(entityPath);

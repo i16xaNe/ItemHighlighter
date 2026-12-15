@@ -246,7 +246,8 @@ void Highlighter::drawProfiles() {
 void Highlighter::drawRuleList(float height) {
     PluginUi::BeginCard("rulesCard");
     const float top = ImGui::GetCursorPosY();
-    PluginUi::Heading(ICON_FA_LIST, tr("Profile rules", "Правила профиля"));
+    PluginUi::Heading(ICON_FA_LIST, tr("Profile rules", "Правила профиля"),
+                      tr("Right-click a rule to duplicate it.", "ПКМ по правилу, чтобы создать копию."));
     auto& current = profile();
     auto& rules = current.rules;
     auto& groups = current.ruleGroups;
@@ -325,6 +326,7 @@ void Highlighter::drawRuleList(float height) {
         }
 
         int remove = -1;
+        int duplicate = -1;
         int removeGroup = 0;
         if (ImGui::BeginChild("ruleRows", {0.f, listHeight})) {
             revealRuleInList = false;
@@ -345,7 +347,7 @@ void Highlighter::drawRuleList(float height) {
                         if (row.groupIndex >= 0)
                             ImGui::Indent(indent);
                         if (drawRuleRow(rules[row.index], row.index,
-                                        row.groupIndex >= 0 && !groups[row.groupIndex].enabled))
+                                        row.groupIndex >= 0 && !groups[row.groupIndex].enabled, duplicate))
                             remove = row.index;
                         if (row.groupIndex >= 0)
                             ImGui::Unindent(indent);
@@ -365,6 +367,14 @@ void Highlighter::drawRuleList(float height) {
             if (remove < ruleIndex)
                 --ruleIndex;
             ruleIndex = std::min(ruleIndex, std::max(0, static_cast<int>(rules.size()) - 1));
+            markProfileChanged(true);
+        } else if (duplicate >= 0) {
+            const auto& original = rules[duplicate];
+            const auto* unique = catalog.selectedUnique(original);
+            std::string title = !original.name.empty() ? original.name
+                                : unique ? unique->name[ru] : typeName(original.category);
+            current.duplicateRule(duplicate, title + tr(" (copy)", " (копия)"));
+            selectRule(duplicate + 1, true);
             markProfileChanged(true);
         }
     }
@@ -452,16 +462,18 @@ bool Highlighter::drawRuleGroupRow(RuleGroup& group, size_t count) {
     return remove;
 }
 
-bool Highlighter::drawRuleRow(Rule& r, int i, bool paused) {
+bool Highlighter::drawRuleRow(Rule& r, int i, bool paused, int& duplicate) {
     const float side = ImGui::GetFrameHeight();
     ImGui::PushID(i);
     if (ImGui::Checkbox("##enabled", &r.enabled))
         markProfileChanged();
+    ImGui::OpenPopupOnItemClick("ruleActions");
     ImGui::SameLine();
     if (ImGui::ColorButton("##ruleColor", rgbVector(r.color),
                            ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop,
                            ImVec2(side, side)))
         selectRule(i);
+    ImGui::OpenPopupOnItemClick("ruleActions");
     ImGui::SameLine();
     std::string label = typeName(r.category);
     auto c = catalog.categories.find(r.category);
@@ -496,6 +508,11 @@ bool Highlighter::drawRuleRow(Rule& r, int i, bool paused) {
     if (paused)
         ImGui::PopStyleColor();
     draw->PopClipRect();
+    if (ImGui::BeginPopupContextItem("ruleActions")) {
+        if (ImGui::MenuItem(tr(ICON_FA_COPY "  Duplicate rule", ICON_FA_COPY "  Дублировать правило")))
+            duplicate = i;
+        ImGui::EndPopup();
+    }
     if (ImGui::IsItemHovered()) {
         if (!r.name.empty())
             ImGui::SetTooltip("%s\n%s", r.name.c_str(), label.c_str());
@@ -556,10 +573,11 @@ void Highlighter::drawDisplaySettings() {
     PluginUi::EndCard();
     ImGui::Spacing();
     PluginUi::BeginCard("transparencyCard");
-    PluginUi::Heading(ICON_FA_EYE, tr("Highlight transparency", "Прозрачность подсветки"));
-    const char* fillLabel = tr("Fill", "Заливка");
-    const char* borderLabel = tr("Border", "Рамка");
-    PluginUi::LabelColumn col({fillLabel, borderLabel});
+    PluginUi::Heading(ICON_FA_EYE, tr("Highlight style", "Вид подсветки"));
+    const char* fillLabel = tr("Fill transparency", "Прозрачность заливки");
+    const char* borderLabel = tr("Border transparency", "Прозрачность рамки");
+    const char* stroke = tr("Border width", "Толщина рамки");
+    PluginUi::LabelColumn col({fillLabel, borderLabel, stroke});
     const char* tip = tr("0% is fully opaque. 100% is invisible.",
                          "0% — полностью непрозрачно. 100% — полностью прозрачно.");
     if (PluginUi::SliderIntRow(col, fillLabel, "##fillTransparency", &settings.fillTransparency, 0, 100,
@@ -568,6 +586,9 @@ void Highlighter::drawDisplaySettings() {
     if (PluginUi::SliderIntRow(col, borderLabel, "##borderTransparency", &settings.borderTransparency, 0, 100,
                                "%d%%", tip))
         dirty = true;
+    col.Row(stroke);
+    dirty |= ImGui::SliderFloat("##borderWidth", &settings.borderWidth, 0, 10,
+                                tr("%.1f px", "%.1f пикс."), ImGuiSliderFlags_AlwaysClamp);
     PluginUi::EndCard();
     ImGui::Spacing();
     PluginUi::BeginCard("languageCard");

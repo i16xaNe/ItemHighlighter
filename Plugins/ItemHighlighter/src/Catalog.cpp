@@ -209,10 +209,23 @@ void readUniqueItem(Catalog& catalog, const std::string& slug, const json& entry
     item.partial = entry.value("partial", false);
     entry.at("name").get_to(item.name);
     item.sprite = entry.value("sprite", -1);
+    if (item.sprite >= 0)
+        item.icon = "UniqueItems";
+    if (entry.contains("aliases"))
+        entry.at("aliases").get_to(item.aliases);
+    if (entry.contains("previousBases"))
+        entry.at("previousBases").get_to(item.previousBases);
     item.description = entry.value("description", Text{});
     item.details = entry.value("details", Text{});
     entry.at("bases").get_to(item.bases);
     for (const auto& base : item.bases) {
+        if (item.sprite < 0) {
+            const auto details = catalog.baseDetails.find(base);
+            if (details != catalog.baseDetails.end() && details->second.sprite >= 0) {
+                item.sprite = details->second.sprite;
+                item.icon = "BaseItems";
+            }
+        }
         const auto pool = catalog.poolByBase.find(base);
         if (pool == catalog.poolByBase.end())
             continue;
@@ -288,7 +301,22 @@ Catalog Catalog::load(const std::filesystem::path& path) {
 
 bool Catalog::migrateVariants(Rule& rule) const {
     bool changed = false;
+    if (rule.uniqueItem == "Horns_of_Bynden" && uniques.contains("Horns_of_Brynden")) {
+        rule.uniqueItem = "Horns_of_Brynden";
+        changed = true;
+    }
     const auto category = categories.find(rule.category);
+    if (auto* item = selectedUnique(rule); item && !rule.bases.empty() && category != categories.end() &&
+        std::all_of(rule.bases.begin(), rule.bases.end(),
+                    [&](const auto& path) { return item->previousBases.contains(path); })) {
+        // A named unique can move to a new base in a game update.
+        auto updated = item->bases;
+        std::erase_if(updated, [&](const auto& path) { return !category->second.bases.contains(path); });
+        if (!updated.empty()) {
+            rule.bases = std::move(updated);
+            changed = true;
+        }
+    }
     auto canonical = [&](const std::string& key) -> const std::string& {
         if (category != categories.end()) {
             const auto& aliases = category->second.modifierAliases;

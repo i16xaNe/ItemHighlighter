@@ -361,8 +361,9 @@ def inventory_affixes(entry, items, mods, templates, affix_names, icons):
     pools = {}
     for path in entry["bases"]:
         base = items[path]
-        allowed = [key for key, block in rolled
-                   if any(can_spawn(mods[id_], base["tags"]) for id_ in block["tiers"])]
+        # Unique-only flasks do not roll ordinary flask affixes.
+        allowed = [] if "FlaskManaUnique" in path else [
+            key for key, block in rolled if any(can_spawn(mods[id_], base["tags"]) for id_ in block["tiers"])]
         for id_ in base["implicits"]:
             mod = mods[id_]
             key = "implicit/" + id_
@@ -381,14 +382,17 @@ def add_inventory_categories(result, en, ru, items, art, mods, templates, affix_
     categories = result["categories"]
     groups = (
         ("Life Flasks", "Флаконы жизни", r"Flasks/FourFlaskLife[0-9]+"),
-        ("Mana Flasks", "Флаконы маны", r"Flasks/FourFlaskMana[0-9]+"),
+        ("Mana Flasks", "Флаконы маны", r"Flasks/FourFlaskMana(?:Unique)?[0-9]+"),
         ("Charms", "Обереги", r"Flasks/FourCharm[0-9]+"),
         ("Relics", "Реликвии", r"Relics/SanctumRelic[0-9]+x[0-9]+"),
+        ("Sanctified Relics", "Священные реликвии", r"Relics/SanctumSpecialRelic[0-9]+"),
+        ("Fishing Rods", "Удочки", r"Weapons/TwoHandWeapon/FishingRods/FishingRod[0-9]+"),
     )
     known = {base for category in categories.values() for base in category["bases"]}
     for category, label, pattern in groups:
         bases = {base: [name, ru.get(base, name)] for base, name in sorted(en.items())
-                 if base not in known and re.fullmatch("Metadata/Items/" + pattern, base)}
+                 if base not in known and base in items and items[base].get("release_state") != "unreleased"
+                 and re.fullmatch("Metadata/Items/" + pattern, base)}
         if bases:
             entry = {"ru": label, "bases": bases, "mods": {}, "pools": []}
             for base in bases:
@@ -562,8 +566,6 @@ def generate(resources, base_items, mod_export, previous_catalog):
             item = items[base]
             name = en.get(base, item["name"]).removeprefix("[DNT] ")
             entry["bases"][base] = [name, ru.get(base, name).removeprefix("[DNT] ")]
-            if item["name"].startswith("Runeforged "):
-                continue
             sprite = item["visual_identity"]["dds_file"].removesuffix(".dds") + ".png"
             lines = [[], []]
             for key in item["implicits"]:
@@ -638,6 +640,12 @@ def generate(resources, base_items, mod_export, previous_catalog):
             add_abyss_mods(entry, mod_tags, mods)
         elif cat == "Tablet":
             for block in entry["mods"].values():
+                # Additional league levels are bookkeeping stats, not a second visible roll.
+                if len(block["stats"]) == 2 and block["stats"][1].endswith("_additional_core_league_level"):
+                    block["values"] = 1
+                if "TowerRitualAdditionalReroll" in block["tiers"]:
+                    block["text"] = ["Ritual Altars in Map allow # additional rerolls",
+                                     "Дополнительные обновления наград на алтарях Ритуала на карте: #"]
                 icons = {tablet_icon(tier_id) for tier_id in block["tiers"]}
                 if len(icons) == 1 and (icon := icons.pop()):
                     block["icon"] = icon
@@ -658,7 +666,9 @@ def generate(resources, base_items, mod_export, previous_catalog):
                 mod["text"][0] += " · " + affix
                 mod["text"][1] += " · " + {"prefix": "префикс", "suffix": "суффикс"}.get(affix, affix)
     inventory_mods = {key: mod for key, mod in mods.items()
-                      if mod["domain"] in ("flask", "sanctum_relic") and not mod["is_essence_only"]}
+                      if (mod["domain"] in ("flask", "sanctum_relic", "sanctified_relic") or
+                          any(row["tag"] == "fishing_rod" for row in mod["spawn_weights"]))
+                      and not mod["is_essence_only"]}
     inventory_text = stat_translations(resources, inventory_mods)
     inventory_text.update(stat_translations(resources, inventory_mods, "sanctum_relic_stat_descriptions.csd"))
     add_inventory_categories(result, en, ru, items, art, inventory_mods, inventory_text, affix_names, equipment_icons)

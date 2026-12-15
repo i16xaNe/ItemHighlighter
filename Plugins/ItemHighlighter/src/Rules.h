@@ -34,6 +34,7 @@ bool accepts(const Category& category, const ModType& type, const Condition& c, 
 bool fitsFreeSlots(const Rule& rule, const std::string& categoryKey, const Category& category, int rarity,
                    bool identified, const std::vector<Roll>& rolls);
 bool matchesDanger(const Rule& rule, const Category& category, const std::vector<Roll>& rolls);
+int possibleRequired(const Rule& rule, const Category& category);
 int groupTierCeiling(const Criterion& key, const Category& category);
 std::optional<int> matchColor(const Rule& rule, const Category& category, const std::vector<Roll>& rolls,
                               Rank* rank = nullptr, const Category* rankingCategory = nullptr);

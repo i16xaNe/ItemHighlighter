@@ -31,8 +31,13 @@ void Highlighter::DrawUI() {
             end(origin.x + b.x + b.w - 1, origin.y + b.y + b.h - 1);
         if (fillAlpha)
             dl->AddRectFilled(a, end, rgba(color, fillAlpha));
-        if (borderAlpha)
-            dl->AddRect(a, end, rgba(color, borderAlpha), 2.f, 2.4f);
+        const float thickness = std::min(settings.borderWidth, std::min(b.w, b.h) * .5f);
+        if (borderAlpha && thickness > 0.f) {
+            // Keep the original outer edge when making the border thicker.
+            const float inset = std::max(0.f, (thickness - Settings::defaultBorderWidth) * .5f);
+            dl->AddRect({a.x + inset, a.y + inset}, {end.x - inset, end.y - inset},
+                        rgba(color, borderAlpha), 2.f, thickness);
+        }
         if (box.best) {
             float radius = std::min({ImGui::GetFontSize() * .7f, b.w * .22f, b.h * .22f});
             drawStar(dl, {end.x - radius - 2, a.y + radius + 2}, radius);

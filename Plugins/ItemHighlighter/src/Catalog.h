@@ -75,13 +75,17 @@ struct Catalog {
 
     struct UniqueItem {
         Text name, description, details;
+        std::string icon;
+        std::set<std::string> aliases;
+        std::set<std::string> previousBases;
         int sprite = -1;
         std::set<std::string> bases;
         Category modifiers;
         bool partial = false;
 
         bool matches(const std::string& path, const std::string& itemName) const {
-            return !itemName.empty() && bases.contains(path) && (itemName == name[0] || itemName == name[1]);
+            return !itemName.empty() && bases.contains(path) &&
+                   (itemName == name[0] || itemName == name[1] || aliases.contains(itemName));
         }
     };
 
