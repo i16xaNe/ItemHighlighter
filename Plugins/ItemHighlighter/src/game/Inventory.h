@@ -62,6 +62,23 @@ inline std::optional<Box> itemBox(const PluginSDK::Inventory& inv, const PluginS
     return b;
 }
 
+inline std::string resolveItemPath(const PluginSDK::Context& ctx, const Catalog& catalog,
+                                   const PluginSDK::InventoryItem& item, bool npc) {
+    std::string path = item.Path;
+    if (!catalog.categoryOfBase.contains(path) && (npc || !item.IsCurrency) &&
+        !path.starts_with("Metadata/Items/")) {
+        auto actual = ctx.Inventory.ReadItemPath(item.Address);
+        if (!actual.empty())
+            path = std::move(actual);
+    }
+    if (!catalog.categoryOfBase.contains(path)) {
+        auto byName = catalog.pathByDisplayName.find(item.BaseTypeName);
+        if (byName != catalog.pathByDisplayName.end() && !byName->second.empty())
+            return byName->second;
+    }
+    return path;
+}
+
 struct ItemDetails {
     int rarity = -1;
     bool identified = false;
@@ -101,6 +118,89 @@ inline bool matchesSkill(const Rule& rule, const Catalog& catalog, const std::ve
         return (wanted == Rule::anyGrantedSkill || catalog.canonicalSkill(skill.id) == wanted) &&
                (!rule.minGrantedSkillLevel || skill.level >= rule.minGrantedSkillLevel);
     });
+}
+
+enum class Reason {
+    Match, Danger, Disabled, Hidden, Type, Base, Level, Skill, Missing, Corruption,
+    Unique, ItemLevel, Rarity, Slots, Required, DangerMissing
+};
+
+struct Evaluation {
+    Reason reason;
+    std::optional<int> color{};
+};
+
+inline bool needsItemDetails(const Rule& r, bool danger) {
+    return danger || (r.usesLevelFilters() && r.minItemLevel) || r.rarity >= 0 ||
+           r.corruption != Corruption::Any || (!r.isUnique() && (r.minFreePrefixes || r.minFreeSuffixes)) ||
+           (!r.conditions.empty() && (r.minRequired || r.minAdditional));
+}
+
+// The scanner has already checked type, base, character level and skills before reading mods.
+inline Evaluation evaluateCandidate(const Rule& r, const Catalog& catalog, const std::string& type,
+                                    const std::string& base, const ItemDetails* item, bool danger) {
+    const auto& category = catalog.categories.at(type);
+    const auto* unique = catalog.selectedUnique(r);
+    const auto& mods = unique ? unique->modifiers : category;
+    if (needsItemDetails(r, danger)) {
+        if (!item)
+            return {Reason::Missing};
+        if (!matchesCorruption(r.corruption, item->corrupted))
+            return {Reason::Corruption};
+        if (r.usesLevelFilters() && item->itemLevel < r.minItemLevel)
+            return {Reason::ItemLevel};
+        if (r.rarity >= 0 && r.rarity != item->rarity)
+            return {Reason::Rarity};
+        if (!r.uniqueItem.empty() && !(unique ? unique->matches(base, item->uniqueName)
+                                             : matchesUniqueName(r.uniqueItem, item->uniqueName)))
+            return {Reason::Unique};
+        if (!fitsFreeSlots(r, type, category, item->rarity, item->identified, item->rolls))
+            return {Reason::Slots};
+    }
+    static const std::vector<Roll> empty;
+    const auto& rolls = item ? item->rolls : empty;
+    const auto* pool = catalog.poolFor(base);
+    if (danger) {
+        if (matchesDanger(r, mods, rolls, pool))
+            return {Reason::Danger, r.dangerColor};
+        return {Reason::DangerMissing};
+    }
+    auto color = matchColor(r, mods, rolls, r.category == anyType && !unique
+                                             ? &catalog.categories.at(anyType) : nullptr, pool);
+    return {color ? Reason::Match : Reason::Required, color};
+}
+
+inline Evaluation evaluate(const Rule& r, const Catalog& catalog, const std::string& type,
+                           const std::string& base, int level, const ItemDetails* item,
+                           const std::vector<ItemSkill>* skills, bool danger = false) {
+    if (!r.enabled)
+        return {Reason::Disabled};
+    if (!r.style.visible())
+        return {Reason::Hidden};
+    if (!candidate(r, type, base, level)) {
+        if (usesCharacterLevel(r) && (level < r.level || level > r.maxLevel))
+            return {Reason::Level};
+        return {!r.bases.empty() && !r.bases.contains(base) ? Reason::Base : Reason::Type};
+    }
+    if (!r.grantedSkill.empty() && (!skills || !matchesSkill(r, catalog, *skills)))
+        return {Reason::Skill};
+    return evaluateCandidate(r, catalog, type, base, item, danger);
+}
+
+inline const ModType* identifyRoll(const Catalog& catalog, const std::string& base,
+                                    const ItemDetails& item, const Roll& roll) {
+    if (item.rarity == 3)
+        for (const auto& [slug, unique] : catalog.uniques)
+            if (unique.matches(base, item.uniqueName))
+                for (const auto& [key, mod] : unique.modifiers.mods)
+                    if (mod.generation == 3 && accepts(unique.modifiers, mod, {}, roll))
+                        return &mod;
+    const auto& category = catalog.categories.at(catalog.typeFor(base));
+    const auto* pool = catalog.poolFor(base);
+    for (const auto& [key, mod] : category.mods)
+        if ((!pool || pool->contains(key)) && accepts(category, mod, {}, roll, pool))
+            return &mod;
+    return nullptr;
 }
 
 inline bool sameShop(const PluginSDK::Inventory& a, const PluginSDK::Inventory& b) {

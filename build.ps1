@@ -25,7 +25,7 @@ $outputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromP
 $outputDir = [IO.Directory]::CreateDirectory($outputPath).FullName
 $objects = [IO.Directory]::CreateDirectory((Join-Path $objectRoot 'obj')).FullName
 
-& "$PSScriptRoot/tools/embed-icon.ps1" -Directory "$plugin/resources/icons" -Output "$objects/MechanicIcons.inc"
+& "$PSScriptRoot/tools/embed-icon.ps1" -Image "$plugin/resources/icons.png" -Output "$objects/ItemAtlas.inc"
 $flags = @('/nologo', '/EHsc', '/std:c++20', '/utf-8', '/O2', '/MD', '/DNDEBUG',
            '/DNOMINMAX', '/D_CRT_SECURE_NO_WARNINGS', '/DPLUGIN_EXPORTS',
            "/I$sdkRoot", "/I$sdkRoot/imgui", "/I$source", "/I$plugin/lib", "/I$objects")

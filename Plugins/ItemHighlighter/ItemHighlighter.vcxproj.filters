@@ -21,13 +21,12 @@
     <ClInclude Include="src\game\Inventory.h"><Filter>src\game</Filter></ClInclude>
     <ClInclude Include="src\game\Scanner.h"><Filter>src\game</Filter></ClInclude>
     <ClInclude Include="src\game\WellOfSouls.h"><Filter>src\game</Filter></ClInclude>
+    <ClInclude Include="src\game\Unveil.h"><Filter>src\game</Filter></ClInclude>
     <ClCompile Include="src\ui\ItemIcons.cpp"><Filter>src\ui</Filter></ClCompile>
     <ClCompile Include="src\ui\ItemPicker.cpp"><Filter>src\ui</Filter></ClCompile>
     <ClCompile Include="src\ui\Overlay.cpp"><Filter>src\ui</Filter></ClCompile>
-    <ClCompile Include="src\ui\RankingEditor.cpp"><Filter>src\ui</Filter></ClCompile>
     <ClCompile Include="src\ui\RuleEditor.cpp"><Filter>src\ui</Filter></ClCompile>
     <ClCompile Include="src\ui\Settings.cpp"><Filter>src\ui</Filter></ClCompile>
-    <ClInclude Include="src\ui\ItemIcons.h"><Filter>src\ui</Filter></ClInclude>
     <ClInclude Include="src\ui\ItemPicker.h"><Filter>src\ui</Filter></ClInclude>
     <ClInclude Include="src\ui\RuleColor.h"><Filter>src\ui</Filter></ClInclude>
     <ClInclude Include="lib\nlohmann\json.hpp"><Filter>lib</Filter></ClInclude>

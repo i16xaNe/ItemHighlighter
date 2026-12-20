@@ -97,21 +97,33 @@ std::optional<Rows> findRows(const PluginSDK::Context& ctx, uintptr_t& panel) {
     return {};
 }
 
-void drawTier(ImDrawList& draw, ImVec2 origin, Box row, int tier) {
-    const std::string label = "T" + std::to_string(tier);
-    const float fontSize = std::clamp(row.h * .21f, 9.f, 34.f);
+void drawLabel(ImDrawList& draw, ImVec2 origin, Box row, const UnveilLabel& label) {
+    ImU32 ink = IM_COL32(237, 218, 164, 255);
+    switch (label.family) {
+    case Lich::Ulaman:  ink = IM_COL32(115, 219, 255, 255); break;
+    case Lich::Amanamu: ink = IM_COL32(170, 235, 137, 255); break;
+    case Lich::Kurgal:  ink = IM_COL32(220, 166, 255, 255); break;
+    default:
+        if (label.text == "T?")
+            ink = IM_COL32(183, 184, 189, 255);
+        break;
+    }
+    const bool named = label.family != Lich::None;
+    const float fontSize = std::clamp(row.h * (named ? .175f : .21f), 9.f, 34.f);
     const float padding = fontSize * .42f;
     ImFont* font = ImGui::GetFont();
-    const ImVec2 text = font->CalcTextSizeA(fontSize, FLT_MAX, 0.f, label.c_str());
-    const float right = origin.x + row.x + row.w - row.h * .19f;
+    const ImVec2 text = font->CalcTextSizeA(fontSize, FLT_MAX, 0.f, label.text.c_str());
+    const float edge = origin.x + row.x + row.w;
+    const float outside = edge + row.h * .08f + text.x + 2 * padding;
+    const float right = named && outside < origin.x + ImGui::GetIO().DisplaySize.x - 4.f
+                            ? outside : edge - row.h * .19f;
     const float center = origin.y + row.y + row.h * .5f;
     const ImVec2 a{right - text.x - 2 * padding, center - fontSize * .74f};
     const ImVec2 b{right, center + fontSize * .74f};
     const float rounding = fontSize * .20f;
     draw.AddRectFilled(a, b, IM_COL32(19, 17, 12, 237), rounding);
-    draw.AddRect(a, b, IM_COL32(153, 131, 77, 220), rounding);
-    draw.AddText(font, fontSize, {a.x + padding, center - text.y * .5f}, IM_COL32(237, 218, 164, 255),
-                 label.c_str());
+    draw.AddRect(a, b, named ? ink : IM_COL32(153, 131, 77, 220), rounding);
+    draw.AddText(font, fontSize, {a.x + padding, center - text.y * .5f}, ink, label.text.c_str());
 }
 
 }
@@ -119,10 +131,12 @@ void drawTier(ImDrawList& draw, ImVec2 origin, Box row, int tier) {
 void WellOfSouls::hide() {
     panel = 0;
     nextScan = {};
-    tiers = {};
+    validUntil = {};
+    labels = {};
 }
 
-void WellOfSouls::draw(const PluginSDK::Context& ctx, uint64_t area, ImDrawList& drawList, ImVec2 origin) {
+void WellOfSouls::draw(const PluginSDK::Context& ctx, const Catalog& catalog, bool ru, uint64_t area,
+                       ImDrawList& drawList, ImVec2 origin) {
     if (!ctx.Inventory.HasUnveilOptions())
         return;
     if (area != lastArea) {
@@ -137,27 +151,22 @@ void WellOfSouls::draw(const PluginSDK::Context& ctx, uint64_t area, ImDrawList&
         const auto rows = findRows(ctx, panel);
         nextScan = now + std::chrono::milliseconds(rows ? 250 : 500);
         if (!rows) {
-            tiers = {};
+            labels = {};
         } else {
             boxes = *rows;
             const auto read = ctx.Inventory.ReadUnveilOptions();
             if (read.Status > 0 && static_cast<size_t>(read.Status) == read.Options.size()) {
-                tiers = {};
-                std::array<bool, 3> seen{};
-                for (const auto& option : read.Options) {
-                    if (option.Index < 0 || static_cast<size_t>(option.Index) >= tiers.size())
-                        continue;
-                    const auto index = static_cast<size_t>(option.Index);
-                    tiers[index] = seen[index] ? 0 : option.Tier;
-                    seen[index] = true;
-                }
+                validUntil = now + std::chrono::milliseconds(500);
+                labels = unveilLabels(ctx, catalog, read.Options, ru);
             } else if (read.Status != -1 || previousPanel != panel)
-                tiers = {};
+                labels = {};
         }
     }
-    for (size_t i = 0; i < tiers.size(); ++i)
-        if (tiers[i] > 0)
-            drawTier(drawList, origin, boxes[i], tiers[i]);
+    if (now >= validUntil)
+        return;
+    for (size_t i = 0; i < labels.size(); ++i)
+        if (!labels[i].text.empty())
+            drawLabel(drawList, origin, boxes[i], labels[i]);
 }
 
 }

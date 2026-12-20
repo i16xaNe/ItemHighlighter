@@ -1,167 +1,143 @@
 #include "Highlighter.h"
-#include "ItemIcons.h"
-#include "imgui/imgui_internal.h"
-#include <cmath>
 
 namespace items {
-
 namespace {
-
-struct IconImage {
-    std::string_view name;
-    UINT width, height;
-    const uint32_t* pixels;
+constexpr int atlasWidth = 1600, itemHeight = 1320, atlasHeight = itemHeight + 1472;
+constexpr int largeOffset = 1320;
+const uint32_t pixels[] = {
+#include "ItemAtlas.inc"
 };
-
-#include "MechanicIcons.inc"
-
-Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> createIconTexture(ID3D11Device* device,
-                                                                   const IconImage& image) {
-    D3D11_TEXTURE2D_DESC desc{};
-    desc.Width = image.width;
-    desc.Height = image.height;
-    desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
-    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-    desc.Usage = D3D11_USAGE_IMMUTABLE;
-    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    D3D11_SUBRESOURCE_DATA data{image.pixels, image.width * static_cast<UINT>(sizeof(uint32_t)), 0};
-    Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
-    if (SUCCEEDED(device->CreateTexture2D(&desc, &data, &texture)))
-        device->CreateShaderResourceView(texture.Get(), nullptr, &view);
-    return view;
+static_assert(std::size(pixels) == atlasWidth * atlasHeight);
 }
 
-}
-
-void drawStar(ImDrawList* dl, ImVec2 center, float radius) {
-    ImVec2 points[10];
-    for (int i = 0; i < 10; ++i) {
-        float angle = (i - 2.5f) * 0.62831853f;
-        float r = (i % 2 == 0) ? radius : radius * .46f;
-        points[i] = {center.x + r * std::cos(angle), center.y + r * std::sin(angle)};
-    }
-    dl->AddCircleFilled(center, radius + 1, IM_COL32(23, 20, 16, 215));
-    dl->AddConcavePolyFilled(points, 10, IM_COL32(255, 209, 71, 255));
-}
-
-std::string typeIcon(const std::string& category) {
-    if (isShieldSubtype(category))
-        return "TypeShields";
-    if (category == "Sanctified Relics")
-        return "TypeRelics";
-    if (category == "Traps" || category == "Fishing Rods")
-        return "TypeAny";
-    std::string name = "Type" + category;
-    std::erase(name, ' ');
-    return name;
-}
-
-void Highlighter::drawModIcon(const std::string& icon, ImVec2 pos, float size, int sprite) {
-    auto* draw = ImGui::GetWindowDrawList();
-    if (icon == uniqueModIcon) {
-        const ImVec2 center{pos.x + size * .5f, pos.y + size * .5f};
-        const float radius = size * .32f;
-        draw->AddCircleFilled(center, radius, IM_COL32(37, 19, 9, 255));
-        draw->AddCircle(center, radius, IM_COL32(163, 99, 50, 255), 0, std::max(1.f, size * .075f));
-        return;
-    }
+bool Highlighter::drawIcon(int sprite, ImVec2 pos, float size) {
+    if (sprite < 0 || sprite >= largeOffset + 25 * 23)
+        return false;
+    const bool large = sprite >= largeOffset;
+    const int tile = large ? 64 : 40;
+    const int columns = atlasWidth / tile;
+    if (large)
+        sprite -= largeOffset;
     auto* device = static_cast<ID3D11Device*>(ctx()->D3DDevice);
     if (device != iconDevice) {
-        iconTextures.clear();
         iconDevice = device;
+        iconTexture.Reset();
     }
     if (!device)
-        return;
-    auto [slot, added] = iconTextures.try_emplace(icon);
-    auto& texture = slot->second;
-    if (added) {
-        for (const auto& image : mechanicImages)
-            if (image.name == icon) {
-                texture.view = createIconTexture(device, image);
-                texture.width = static_cast<int>(image.width);
-                texture.height = static_cast<int>(image.height);
-                break;
-            }
+        return false;
+    if (!iconTexture) {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = atlasWidth;
+        desc.Height = atlasHeight;
+        desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA data{pixels, desc.Width * 4, 0};
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+        if (FAILED(device->CreateTexture2D(&desc, &data, &texture)) ||
+            FAILED(device->CreateShaderResourceView(texture.Get(), nullptr, &iconTexture)))
+            return false;
     }
-    if (!texture.view)
-        return;
-    ImVec2 uv0{0, 0}, uv1{1, 1};
-    if (sprite >= 0) {
-        const int tile = icon == skillAtlas ? 32 : icon == "UniqueItems" ? 64 : 40;
-        const int columns = texture.width / tile;
-        if (!columns || sprite >= columns * (texture.height / tile))
-            return;
-        float x = static_cast<float>((sprite % columns) * tile),
-              y = static_cast<float>((sprite / columns) * tile);
-        uv0 = {(x + .5f) / texture.width, (y + .5f) / texture.height};
-        uv1 = {(x + tile - .5f) / texture.width, (y + tile - .5f) / texture.height};
-    }
-    auto id = reinterpret_cast<ImTextureID>(texture.view.Get());
-    if (icon == skillAtlas && sprite >= 0) {
-        const float radius = size * .5f;
-        const float inset = std::max(1.f, size * .085f);
-        const float rim = std::max(1.f, size * .055f);
-        const ImVec2 center{pos.x + radius, pos.y + radius};
-        draw->AddCircleFilled(center, radius, IM_COL32(25, 18, 14, 255));
-        draw->AddImageRounded(id, {pos.x + inset, pos.y + inset},
-                              {pos.x + size - inset, pos.y + size - inset}, uv0, uv1,
-                              IM_COL32(240, 228, 213, 255), radius - inset);
-        draw->AddCircle(center, radius - rim * .5f, IM_COL32(132, 92, 54, 255), 0, rim);
-        draw->PathArcTo(center, radius - rim * .5f, IM_PI, IM_PI * 1.65f);
-        draw->PathStroke(IM_COL32(191, 145, 85, 255), 0, rim);
-        return;
-    }
-    draw->AddImage(id, pos, {pos.x + size, pos.y + size}, uv0, uv1);
+    const float x = float((sprite % columns) * tile);
+    const float y = float((sprite / columns) * tile + (large ? itemHeight : 0));
+    ImGui::GetWindowDrawList()->AddImage(reinterpret_cast<ImTextureID>(iconTexture.Get()), pos,
+        {pos.x + size, pos.y + size}, {(x + .5f) / atlasWidth, (y + .5f) / atlasHeight},
+        {(x + tile - .5f) / atlasWidth, (y + tile - .5f) / atlasHeight});
+    return true;
 }
 
-void Highlighter::drawRuleIcon(const Rule& rule, ImVec2 pos, float size) {
-    if (auto unique = catalog.selectedUnique(rule); unique && !unique->icon.empty()) {
-        drawModIcon(unique->icon, pos, size, unique->sprite);
-        return;
+void Highlighter::inlineIcon(int sprite, float size) {
+    if (drawIcon(sprite, ImGui::GetCursorScreenPos(), size)) {
+        ImGui::Dummy({size, size});
+        ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
     }
-    if (!rule.bases.empty()) {
-        auto base = catalog.baseDetails.find(previewBase(rule));
-        if (base != catalog.baseDetails.end() && base->second.sprite >= 0) {
-            drawModIcon("BaseItems", pos, size, base->second.sprite);
-            return;
-        }
-    }
-    drawModIcon(typeIcon(rule.category), pos, size);
 }
 
-void Highlighter::drawUniqueTooltip(const Catalog::UniqueItem& item) {
+void Highlighter::drawUniqueDetails(const Catalog::UniqueItem& item) {
     if (!ImGui::BeginTooltip())
         return;
-    if (!item.icon.empty()) {
-        const float side = ImGui::GetFontSize() * 4.f;
-        drawModIcon(item.icon, ImGui::GetCursorScreenPos(), side, item.sprite);
-        ImGui::Dummy({side, side});
-        ImGui::SameLine();
+    const float em = ImGui::GetFontSize();
+    const float width = std::min(28.f * em, ImGui::GetMainViewport()->WorkSize.x * .8f);
+    const auto& text = item.details[ru];
+    const auto first = text.find('\n');
+    const auto base = text.substr(0, first);
+    auto properties = first == text.npos ? std::string{} : text.substr(first + 1);
+    std::string requirements;
+    if (properties.starts_with("Requires") || properties.starts_with("Требуется")) {
+        const auto end = properties.find('\n');
+        requirements = properties.substr(0, end);
+        properties = end == text.npos ? std::string{} : properties.substr(end + 1);
     }
+    const bool dark = ImGui::GetStyleColorVec4(ImGuiCol_Text).y > .65f;
+    const ImVec4 gold = dark ? ImVec4{1.f,.67f,.33f,1.f} : ImVec4{.57f,.24f,.03f,1.f};
+    const ImVec4 ink = dark ? ImVec4{.75f,.8f,1.f,1.f} : ImVec4{.18f,.22f,.53f,1.f};
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+    inlineIcon(item.sprite, std::min(4.5f * em, width * .26f));
     ImGui::BeginGroup();
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetFontSize() * 26.f);
-    ImGui::TextUnformatted(item.name[ru].c_str());
-    if (!item.details[ru].empty())
-        ImGui::TextUnformatted(item.details[ru].c_str());
-    if (!item.description[ru].empty()) {
-        ImGui::Spacing();
-        ImGui::TextDisabled("%s", item.description[ru].c_str());
-    }
-    ImGui::PopTextWrapPos();
+    ImGui::TextColored(gold, "%s", item.name[ru].c_str());
+    ImGui::TextUnformatted(base.c_str());
+    if (!requirements.empty())
+        ImGui::TextDisabled("%s", requirements.c_str());
     ImGui::EndGroup();
+    if (!properties.empty()) {
+        ImGui::Separator();
+        ImGui::TextColored(ink, "%s", properties.c_str());
+    }
+    if (!item.description[ru].empty()) {
+        ImGui::Separator();
+        ImGui::TextColored(gold, "%s", item.description[ru].c_str());
+    }
+    if (item.partial)
+        ImGui::TextDisabled("%s", tr("Some rolls are not indexed.", "Часть свойств отсутствует в фильтре."));
+    ImGui::PopTextWrapPos();
     ImGui::EndTooltip();
 }
 
-void Highlighter::drawInlineModIcon(const std::string& icon, int sprite) {
-    if (icon.empty())
+void Highlighter::drawRuleImages(const Rule& rule, float size, int index) {
+    const auto* unique = catalog.selectedUnique(rule);
+    const size_t count = unique ? 1 : std::max<size_t>(1, rule.bases.size());
+    const float room = ImGui::GetContentRegionAvail().x;
+    const size_t cap = room >= 11 * size ? 3 : room >= 8 * size ? 2 : 1;
+    const size_t shown = std::min(count, cap);
+    const auto more = count > shown ? "+" + std::to_string(count - shown) : "";
+    const float advance = size * .85f;
+    const float images = size + (shown - 1) * advance;
+    const float width = images + (more.empty() ? 0.f : ImGui::CalcTextSize(more.c_str()).x + 3.f);
+    const auto origin = ImGui::GetCursorScreenPos();
+    if (ImGui::InvisibleButton("##items", {width, size}) && index >= 0)
+        selectRule(index);
+    auto type = catalog.typeSprites.find(rule.category);
+    int fallback = type == catalog.typeSprites.end() ? catalog.typeSprites.at(anyType) : type->second;
+    auto it = rule.bases.begin();
+    for (size_t i = 0; i < shown; ++i) {
+        const int sprite = unique ? unique->sprite : it == rule.bases.end() ? fallback : catalog.baseSprite(*it++);
+        drawIcon(sprite < 0 ? fallback : sprite, {origin.x + i * advance, origin.y}, size);
+    }
+    if (!more.empty())
+        ImGui::GetWindowDrawList()->AddText({origin.x + images + 3.f,
+            origin.y + (size - ImGui::GetTextLineHeight()) * .5f}, ImGui::GetColorU32(ImGuiCol_Text), more.c_str());
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
         return;
-    const float size = ImGui::GetTextLineHeight();
-    auto pos = ImGui::GetCursorScreenPos();
-    pos.y += ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset;
-    drawModIcon(icon, pos, size, sprite);
-    ImGui::Dummy({size, size});
-    ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+    if (unique) {
+        drawUniqueDetails(*unique);
+    } else if (ImGui::BeginTooltip()) {
+        ImGui::TextUnformatted(typeName(rule.category).c_str());
+        const auto category = catalog.categories.find(rule.category);
+        if (!rule.bases.empty() && category != catalog.categories.end()) {
+            ImGui::Separator();
+            size_t displayed = 0;
+            for (const auto& base : rule.bases) {
+                if (displayed == 10) {
+                    ImGui::TextDisabled("+%zu", rule.bases.size() - displayed);
+                    break;
+                }
+                inlineIcon(catalog.baseSprite(base), size);
+                ImGui::TextUnformatted(baseName(category->second, base).c_str());
+                ++displayed;
+            }
+        }
+        ImGui::EndTooltip();
+    }
 }
-
 }

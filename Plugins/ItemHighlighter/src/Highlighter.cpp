@@ -1,5 +1,4 @@
 #include "Highlighter.h"
-#include "ui/ItemIcons.h"
 #include <fstream>
 
 namespace items {
@@ -20,7 +19,6 @@ void writeSettings(const fs::path& path, const Settings& settings, bool replace 
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
         out.exceptions(std::ios::badbit | std::ios::failbit);
         json data = settings;
-        data["version"] = settings.fileVersion();
         out << data.dump(2);
         out.close();
         const DWORD flags = MOVEFILE_WRITE_THROUGH | (replace ? MOVEFILE_REPLACE_EXISTING : 0);
@@ -45,39 +43,41 @@ bool Highlighter::WantsOverlay() const {
 
 void Highlighter::OnEnable(bool) {
     basePicker = {};
+    nextCompatibilityCheck = {};
     searchOptions.clear();
     scanner.stop();
     wellOfSouls = {};
     loaded = false;
-    dirty = false;
-    badConfig = false;
-    failedSave = false;
     configNotice = ConfigNotice::None;
     configKey.clear();
-    last = {};
     selectRule(0, true);
     if (!HostCompatible())
         return;
     ru = ctx()->Lang.UiLanguage() == "ru";
     try {
         catalog = Catalog::load(DirectoryPath() / "catalog.json");
-        for (auto& [slug, item] : catalog.uniques) {
-            if (item.icon.empty() && !item.bases.empty()) {
-                auto category = catalog.categoryOfBase.find(*item.bases.begin());
-                if (category != catalog.categoryOfBase.end())
-                    item.icon = typeIcon(category->second);
-            }
-        }
     } catch (const std::exception&) {
         ctx()->Log.Error("Item Highlighter: catalog.json missing or unreadable");
         return;
     }
+    if (dirty && failedSave) {
+        // OnDisable could not write the file. Keep this instance's edits and retry.
+        if (settings.language)
+            ru = settings.language == 2;
+        refreshSettingsRules(settings);
+        loaded = true;
+        SaveSettings();
+        scanner.start(ctx(), catalog, profile());
+        return;
+    }
+    dirty = badConfig = backupLegacy = failedSave = false;
     settings = {};
     settings.profiles.push_back(Profile{"Default"});
     try {
         if (fs::exists(profilesPath())) {
             std::ifstream in(profilesPath());
             auto saved = json::parse(in).get<Settings>();
+            backupLegacy = saved.version < Settings::currentVersion;
             saved.validate();
             dirty = refreshSettingsRules(saved);
             settings = std::move(saved);
@@ -86,18 +86,19 @@ void Highlighter::OnEnable(bool) {
         badConfig = true;
         ctx()->Log.Warn("Item Highlighter: invalid profiles.json; keeping original");
     }
+    if (settings.language)
+        ru = settings.language == 2;
     loaded = true;
     scanner.start(ctx(), catalog, profile());
 }
 
 void Highlighter::OnDisable() {
-    iconTextures.clear();
+    iconTexture.Reset();
     iconDevice = nullptr;
     scanner.stop();
     wellOfSouls = {};
     SaveSettings();
     loaded = false;
-    last = {};
     configKey.clear();
 }
 
@@ -105,8 +106,9 @@ bool Highlighter::refreshSettingsRules(Settings& config) {
     bool changed = false;
     for (auto& profile : config.profiles)
         for (auto& rule : profile.rules) {
-            changed |= catalog.migrateVariants(rule);
             if (auto it = catalog.categories.find(rule.category); it != catalog.categories.end()) {
+                changed |= catalog.migrateVariants(rule);
+                changed |= catalog.normalizeSkill(rule);
                 const auto& mods = catalog.modifiersFor(rule, it->second);
                 for (auto& condition : rule.conditions) {
                     auto def = mods.mods.find(condition.mod);
@@ -125,7 +127,7 @@ bool Highlighter::applyImportedSettings(Settings imported) {
     refreshSettingsRules(imported);
     const auto path = profilesPath();
     try {
-        if (badConfig)
+        if (badConfig || backupLegacy)
             fs::copy_file(path, backupPath(path));
         writeSettings(backupPath(path), settings, false);
         writeSettings(path, imported);
@@ -134,18 +136,18 @@ bool Highlighter::applyImportedSettings(Settings imported) {
     }
 
     settings = std::move(imported);
+    ru = settings.language == 2 || (!settings.language && ctx()->Lang.UiLanguage() == "ru");
     badConfig = false;
+    backupLegacy = false;
     failedSave = false;
     selectRule(0, true);
     basePicker = {};
     search.clear();
     searchOptions.clear();
     nameInput.clear();
-    groupDraft = {};
-    editGroupIndex = -1;
     rename = false;
     wellOfSouls.hide();
-    markProfileChanged(true);
+    markProfileChanged();
     dirty = false;
     return true;
 }
@@ -155,14 +157,17 @@ void Highlighter::SaveSettings() {
         return;
     try {
         const auto path = profilesPath();
-        if (badConfig) {
+        if (badConfig || backupLegacy) {
             fs::copy_file(path, backupPath(path));
             badConfig = false;
+            backupLegacy = false;
         }
         writeSettings(path, settings);
         failedSave = false;
         dirty = false;
     } catch (const std::exception&) {
+        if (!failedSave)
+            ctx()->Log.Error("Item Highlighter: failed to write profiles.json, changes remain in memory");
         failedSave = true;
     }
 }

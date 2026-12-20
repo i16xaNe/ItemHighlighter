@@ -12,12 +12,8 @@ using Clock = std::chrono::steady_clock;
 struct Highlight {
     Box rect;
     int color;
-    size_t rule;
-    uintptr_t address;
     Scope scope;
-    Rank rank;
-    std::string base;
-    bool best = false;
+    HighlightStyle style;
 };
 
 struct Frame {
@@ -31,7 +27,7 @@ class Scanner {
     ~Scanner();
     void start(const PluginSDK::Context* c, const Catalog& data, const Profile& p);
     void stop();
-    void update(const Profile& p, bool resetWinners);
+    void update(const Profile& p);
     std::shared_ptr<const Frame> tick(float w, float h, uint64_t area);
 
   private:
@@ -62,6 +58,8 @@ class Scanner {
 
     struct Cached {
         std::string path;
+        std::string uniqueName;
+        uint64_t stamp;
         bool identified, snapshotCorrupted;
         int revision, inventory, rarity, itemLevel, craftedModCount;
         ItemDetails details;
@@ -72,6 +70,8 @@ class Scanner {
 
     struct CachedSkills {
         std::string path;
+        std::string uniqueName;
+        int rarity, itemLevel, craftedModCount;
         int inventory, revision;
         uint64_t stamp;
         bool identified, corrupted;
@@ -81,7 +81,6 @@ class Scanner {
 
     struct Visible {
         const PluginSDK::InventoryItem* item;
-        const Category* cat;
         const std::string* key;
         std::string path;
         Box box;
@@ -92,17 +91,15 @@ class Scanner {
 
     std::unordered_map<uintptr_t, CachedSkills> skillCache;
     uint64_t lastArea = 0;
-    uint64_t selectionEpoch = 0, lastSelectionEpoch = 0;
-    std::vector<uintptr_t> previousWinners;
     size_t cursor = 0;
 
     void collectVisibleItems(const PluginSDK::Inventory& inv, Scope scope, bool npc, float w, float h,
                              bool includeUnknown, std::vector<Visible>& visible) const;
-    const ItemDetails* cachedDetails(const Visible& visible, Clock::time_point now, int& reads);
+    const ItemDetails* cachedDetails(const Visible& visible, uint64_t stamp, Clock::time_point now, int& reads);
     void clearCache();
     const std::vector<ItemSkill>* cachedSkills(const Visible& visible, uint64_t stamp, Clock::time_point now,
                                                int& reads);
-    Frame scan(const ScanProfile& plan, uint64_t selection, float w, float h);
+    Frame scan(const ScanProfile& plan, float w, float h);
     void run();
 };
 }

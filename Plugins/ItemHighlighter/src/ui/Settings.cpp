@@ -2,10 +2,16 @@
 #include "ConfigKey.h"
 #include "RuleColor.h"
 #include <unordered_map>
+#include <fstream>
 
 namespace items {
 
 namespace {
+
+constexpr char rulePayload[] = "ITEM_HIGHLIGHTER_RULE";
+struct DragRule {
+    int profile, index;
+};
 
 enum class RuleListKind { Group, Ungrouped, Rule };
 
@@ -14,6 +20,87 @@ struct RuleListRow {
     int index;
     int groupIndex = -1;
 };
+
+enum class Action { Rename, Copy, Delete };
+
+bool actionButton(Action action) {
+    const float side = ImGui::GetFrameHeight();
+    const bool trash = action == Action::Delete;
+    const char* id = trash ? "##trash" : action == Action::Copy ? "##copy" : "##renameRule";
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0, 0, 0, 0});
+    if (trash) {
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(173, 57, 57, 195));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(153, 43, 43, 240));
+    }
+    const bool clicked = ImGui::Button(id, {side, side});
+    ImGui::PopStyleColor(trash ? 3 : 1);
+    if (!ImGui::IsItemVisible())
+        return clicked;
+    auto* pen = ImGui::GetWindowDrawList();
+    const auto origin = ImGui::GetItemRectMin();
+    auto point = [&](float x, float y) { return ImVec2{origin.x + side*x, origin.y + side*y}; };
+    const auto ink = ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+    const float stroke = std::max(1.25f, side * .065f);
+    if (action == Action::Rename) {
+        pen->AddQuadFilled(point(.28f,.61f), point(.62f,.27f), point(.74f,.39f), point(.40f,.73f), ink);
+        pen->AddQuadFilled(point(.66f,.23f), point(.73f,.16f), point(.85f,.28f), point(.78f,.35f), ink);
+        pen->AddTriangleFilled(point(.24f,.65f), point(.36f,.77f), point(.20f,.81f), ink);
+    } else if (action == Action::Copy) {
+        pen->AddRect(point(.35f,.35f), point(.78f,.81f), ink, .08f*side, stroke);
+        pen->PathLineTo(point(.23f,.63f));
+        pen->PathLineTo(point(.23f,.20f));
+        pen->PathLineTo(point(.63f,.20f));
+        pen->PathStroke(ink, stroke);
+    } else {
+        pen->AddLine(point(.38f,.19f), point(.62f,.19f), ink, stroke);
+        pen->AddLine(point(.20f,.30f), point(.80f,.30f), ink, stroke);
+        pen->PathLineTo(point(.28f,.38f));
+        pen->PathLineTo(point(.32f,.81f));
+        pen->PathLineTo(point(.68f,.81f));
+        pen->PathLineTo(point(.72f,.38f));
+        pen->PathStroke(ink, stroke);
+        for (float x : {.43f, .57f})
+            pen->AddLine(point(x,.43f), point(x,.70f), ink, stroke * .8f);
+    }
+    return clicked;
+}
+
+std::string activeSteamBuild(HWND window) {
+    DWORD pid = 0;
+    if (!window || !GetWindowThreadProcessId(window, &pid))
+        return {};
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process)
+        return {};
+    wchar_t image[32768];
+    DWORD size = static_cast<DWORD>(std::size(image));
+    const auto found = QueryFullProcessImageNameW(process, 0, image, &size);
+    CloseHandle(process);
+    if (!found)
+        return {};
+    auto folder = std::filesystem::path(image).parent_path();
+    while (!folder.empty() && folder != folder.root_path()) {
+        if (_wcsicmp(folder.filename().c_str(), L"steamapps") == 0) {
+            std::ifstream input(folder / "appmanifest_2694490.acf");
+            return Catalog::readSteamBuild(input);
+        }
+        folder = folder.parent_path();
+    }
+    return {};
+}
+}
+
+void Highlighter::drawCompatibility() {
+    if (Clock::now() >= nextCompatibilityCheck) {
+        nextCompatibilityCheck = Clock::now() + std::chrono::seconds(30);
+        std::ifstream manifest(DirectoryPath().parent_path().parent_path() / "Resources/gamedata/installed.json");
+        resourcesState = manifest ? catalog.checkResources(manifest) : 0;
+        currentBuild = activeSteamBuild(ctx()->Game.GetGameWindow());
+    }
+    const bool mismatch = !currentBuild.empty() && !catalog.steamBuild.empty() && currentBuild != catalog.steamBuild;
+    if (resourcesState < 0 || mismatch)
+        ImGui::TextWrapped("%s", tr("Game or Fixer data changed. Check the catalog before relying on base restrictions.",
+                                    "Версия игры или данные Fixer изменились. Проверьте ограничения модов по базам."));
 
 }
 
@@ -35,31 +122,84 @@ void Highlighter::DrawSettings() {
                                     "настроек плагин создаст копию исходного файла."));
     if (failedSave)
         ImGui::TextWrapped("%s", tr("Could not save profiles.json.", "Не удалось сохранить profiles.json."));
+    const auto language = tr("Language", "Язык");
+    // Some hosts place the enable checkbox directly before DrawSettings.
+    // Other layouts start a fresh child window, where there is no previous row.
+    const auto cursor = ImGui::GetCursorScreenPos();
+    const auto previous = ImGui::GetItemRectMax();
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const float space = ImGui::CalcTextSize(language).x + 11.f * ImGui::GetFontSize() + 3 * gap;
+    if (ImGui::GetItemID() && previous.x > cursor.x &&
+        std::abs(previous.y + ImGui::GetStyle().ItemSpacing.y - cursor.y) < 1.f &&
+        std::abs(ImGui::GetItemRectSize().y - ImGui::GetFrameHeight()) < 1.f &&
+        previous.x + space <= cursor.x + ImGui::GetContentRegionAvail().x)
+        ImGui::SameLine(0, 2 * gap);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(language);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x, 11.f * ImGui::GetFontSize()));
+    if (PluginUi::Combo("##language", settings.language,
+                        {tr("Follow Fixer", "Как в Fixer"), "English", "Русский"})) {
+        dirty = true;
+        ru = settings.language == 2 || (!settings.language && ctx()->Lang.UiLanguage() == "ru");
+    }
+    // Only tint controls in our own panel. Keep light host themes unchanged.
+    int colors = 0;
+    if (ImGui::GetStyleColorVec4(ImGuiCol_Text).y > .65f) {
+        auto tint = [&](ImGuiCol key, ImU32 value) {
+            ImGui::PushStyleColor(key, value);
+            ++colors;
+        };
+        const auto accent = IM_COL32(105, 212, 189, 255);
+        const auto active = IM_COL32(39, 101, 92, 255);
+        const auto hover = IM_COL32(46, 85, 82, 255);
+        const auto surface = IM_COL32(44, 54, 59, 255);
+        tint(ImGuiCol_CheckMark, accent);
+        tint(ImGuiCol_SliderGrab, IM_COL32(44, 126, 111, 255));
+        tint(ImGuiCol_SliderGrabActive, active);
+        tint(ImGuiCol_Header, IM_COL32(37, 69, 67, 255));
+        tint(ImGuiCol_HeaderActive, active);
+        tint(ImGuiCol_HeaderHovered, hover);
+        tint(ImGuiCol_Button, surface);
+        tint(ImGuiCol_ButtonHovered, hover);
+        tint(ImGuiCol_ButtonActive, active);
+        tint(ImGuiCol_FrameBg, IM_COL32(24, 30, 34, 255));
+        tint(ImGuiCol_FrameBgHovered, hover);
+        tint(ImGuiCol_FrameBgActive, active);
+        tint(ImGuiCol_Tab, surface);
+        tint(ImGuiCol_TabSelected, active);
+        tint(ImGuiCol_TabHovered, hover);
+        tint(ImGuiCol_Separator, IM_COL32(67, 81, 85, 255));
+        tint(ImGuiCol_TextDisabled, IM_COL32(167, 180, 185, 255));
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_TabRounding, 4.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_SeparatorTextBorderSize, 1.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2{5.f, 4.f});
     drawProfiles();
-    ImGui::Spacing();
+    drawCompatibility();
     if (ImGui::BeginTabBar("itemHighlighterTabs")) {
         if (ImGui::BeginTabItem(tr("Rules###rules", "Правила###rules"))) {
             drawRulesTab();
             ImGui::EndTabItem();
         }
-        if (ImGui::BeginTabItem(tr("Display###display", "Отображение###display"))) {
-            drawDisplaySettings();
-            ImGui::EndTabItem();
-        }
         if (ImGui::BeginTabItem(tr("Misc###misc", "Разное###misc"))) {
+            drawConfigTransfer();
             drawMiscSettings();
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
     }
+    ImGui::PopStyleVar(4);
+    ImGui::PopStyleColor(colors);
 }
 
 void Highlighter::drawRulesTab() {
     const float rowHeight = ImGui::GetFrameHeightWithSpacing();
     const float available = ImGui::GetContentRegionAvail().y - ImGui::GetStyle().ItemSpacing.y;
-    if (PluginUi::WideEnoughForTwoColumns() && ImGui::BeginTable("layout", 2, ImGuiTableFlags_Resizable)) {
+    if (ImGui::GetContentRegionAvail().x >= 57.f * ImGui::GetFontSize() && ImGui::BeginTable("layout", 2, ImGuiTableFlags_Resizable)) {
         const float height = std::max(10.f * rowHeight, available);
-        ImGui::TableSetupColumn("left", ImGuiTableColumnFlags_WidthStretch, .7f);
+        ImGui::TableSetupColumn("left", ImGuiTableColumnFlags_WidthStretch, 1.f);
         ImGui::TableSetupColumn("right", ImGuiTableColumnFlags_WidthStretch, 1.8f);
         ImGui::TableNextColumn();
         drawRuleList(height);
@@ -69,8 +209,6 @@ void Highlighter::drawRulesTab() {
         if (ImGui::BeginChild("ruleEditorPane", {0.f, height})) {
             resetRuleEditorScroll = false;
             drawRuleEditor();
-            ImGui::Spacing();
-            drawItemPreview();
         }
         ImGui::EndChild();
         ImGui::EndTable();
@@ -79,16 +217,15 @@ void Highlighter::drawRulesTab() {
         ImGui::Spacing();
         drawRuleEditor();
         ImGui::Spacing();
-        drawItemPreview();
     }
 }
 
 void Highlighter::drawMiscSettings() {
     PluginUi::BeginCard("wellOfSoulsCard");
-    PluginUi::Heading(ICON_FA_EYE, tr("The Well of Souls", "Колодец душ"));
+    PluginUi::Heading(nullptr, tr("The Well of Souls", "Колодец душ"));
     const bool supported = ctx()->Inventory.HasUnveilOptions();
     ImGui::BeginDisabled(!supported);
-    if (PluginUi::Check(tr("Show modifier tiers", "Показывать тиры модов"), "wellOfSoulsTiers",
+    if (PluginUi::Check(tr("Show tiers and Lich names", "Показывать тиры и имена личей"), "wellOfSoulsTiers",
                         &settings.wellOfSoulsTiers)) {
         dirty = true;
         if (!settings.wellOfSoulsTiers)
@@ -163,14 +300,13 @@ void Highlighter::drawConfigTransfer() {
 
 void Highlighter::drawProfiles() {
     PluginUi::BeginCard("profilesCard");
-    PluginUi::Heading(ICON_FA_LAYER_GROUP, tr("Profiles", "Профили"));
-    const char* create = tr("+ New profile", "+ Новый профиль");
-    const char* renameLabel = tr("Rename", "Переименовать");
-    const char* erase = tr("Delete", "Удалить");
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(tr("Profile", "Профиль"));
+    ImGui::SameLine();
+    const char* create = tr("New", "Создать");
     const float available = ImGui::GetContentRegionAvail().x;
     const float gap = ImGui::GetStyle().ItemSpacing.x;
-    const float actions = PluginUi::ButtonWidth(create) + PluginUi::ButtonWidth(renameLabel) +
-                          PluginUi::ButtonWidth(erase) + 3 * gap;
+    const float actions = PluginUi::ButtonWidth(create) + 2 * ImGui::GetFrameHeight() + 3 * gap;
     const float em = ImGui::GetFontSize();
     const bool inlineActions = available >= actions + 10 * em;
     ImGui::SetNextItemWidth(std::min(19 * em, inlineActions ? available - actions : available));
@@ -180,7 +316,7 @@ void Highlighter::drawProfiles() {
             if (ImGui::Selectable(settings.profiles[i].name.c_str(), i == settings.active)) {
                 settings.active = i;
                 selectRule(0, true);
-                markProfileChanged(true);
+                markProfileChanged();
             }
             ImGui::PopID();
         }
@@ -188,24 +324,26 @@ void Highlighter::drawProfiles() {
     }
     if (inlineActions)
         ImGui::SameLine();
+    if (actionButton(Action::Rename)) {
+        rename = true;
+        nameInput = profile().name;
+        ImGui::OpenPopup("profileName");
+    }
+    PluginUi::Tip(tr("Rename profile", "Переименовать профиль"));
+    if (inlineActions || available >= PluginUi::ButtonWidth(create) + gap + ImGui::GetFrameHeight())
+        ImGui::SameLine();
     if (ImGui::Button(create)) {
         rename = false;
         nameInput.clear();
         ImGui::OpenPopup("profileName");
     }
-    if (available >= PluginUi::ButtonWidth(create) + gap + PluginUi::ButtonWidth(renameLabel))
-        ImGui::SameLine();
-    if (PluginUi::SubtleButton(renameLabel)) {
-        rename = true;
-        nameInput = profile().name;
-        ImGui::OpenPopup("profileName");
-    }
-    if (ImGui::GetItemRectMax().x + gap + PluginUi::ButtonWidth(erase) <=
-        ImGui::GetCursorScreenPos().x + available)
+    if (inlineActions || ImGui::GetItemRectMax().x + gap + ImGui::GetFrameHeight() <=
+        ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x)
         ImGui::SameLine();
     ImGui::BeginDisabled(settings.profiles.size() < 2);
-    if (PluginUi::SubtleButton(erase))
+    if (actionButton(Action::Delete))
         ImGui::OpenPopup("deleteProfile");
+    PluginUi::Tip(tr("Delete profile", "Удалить профиль"));
     ImGui::EndDisabled();
     if (PluginUi::ConfirmPopup(
             "deleteProfile",
@@ -214,7 +352,7 @@ void Highlighter::drawProfiles() {
         settings.profiles.erase(settings.profiles.begin() + settings.active);
         settings.active = 0;
         selectRule(0, true);
-        markProfileChanged(true);
+        markProfileChanged();
     }
     if (ImGui::BeginPopup("profileName")) {
         ImGui::TextUnformatted(tr("Profile name", "Название профиля"));
@@ -231,23 +369,40 @@ void Highlighter::drawProfiles() {
                 settings.profiles.push_back(Profile{nameInput});
                 settings.active = static_cast<int>(settings.profiles.size()) - 1;
                 selectRule(0, true);
-                markProfileChanged(true);
+                markProfileChanged();
             }
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndDisabled();
         ImGui::EndPopup();
     }
-    ImGui::Spacing();
-    drawConfigTransfer();
+    const char* labels[] = {tr("Inventory", "Инвентарь"), tr("Stash", "Тайник"), tr("Vendors", "Торговцы")};
+    float scopesWidth = 3 * (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + gap);
+    for (auto label : labels)
+        scopesWidth += ImGui::CalcTextSize(label).x;
+    if (inlineActions && ImGui::GetItemRectMax().x + gap + scopesWidth <
+                         ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x)
+        ImGui::SameLine(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - scopesWidth);
+    else
+        ImGui::Spacing();
+    for (int i = 0; i < 3; ++i) {
+        if (i && ImGui::GetItemRectMax().x + gap + ImGui::GetFrameHeight() +
+                     ImGui::CalcTextSize(labels[i]).x + ImGui::GetStyle().ItemInnerSpacing.x <
+                     ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x)
+            ImGui::SameLine();
+        ImGui::PushID(i);
+        if (PluginUi::Check(labels[i], "scope", &profile().scopes[i]))
+            markProfileChanged();
+        ImGui::PopID();
+    }
     PluginUi::EndCard();
 }
 
 void Highlighter::drawRuleList(float height) {
     PluginUi::BeginCard("rulesCard");
     const float top = ImGui::GetCursorPosY();
-    PluginUi::Heading(ICON_FA_LIST, tr("Profile rules", "Правила профиля"),
-                      tr("Right-click a rule to duplicate it.", "ПКМ по правилу, чтобы создать копию."));
+    ImGui::SeparatorText(tr("Profile rules", "Правила профиля"));
+    PluginUi::Tip(tr("Drag a rule by its name to move it.", "Перетащите правило за название."));
     auto& current = profile();
     auto& rules = current.rules;
     auto& groups = current.ruleGroups;
@@ -255,14 +410,16 @@ void Highlighter::drawRuleList(float height) {
     const char* addRule = tr("+ Add rule", "+ Правило");
     const char* addGroup = tr("+ Group", "+ Группа");
     const float availableWidth = ImGui::GetContentRegionAvail().x;
-    if (ImGui::Button(addRule)) {
+    const bool wide = availableWidth >= PluginUi::ButtonWidth(addRule) + style.ItemSpacing.x + PluginUi::ButtonWidth(addGroup);
+    const float actionWidth = wide ? (availableWidth - style.ItemSpacing.x) * .5f : -1.f;
+    if (ImGui::Button(addRule, {actionWidth, 0})) {
         rules.emplace_back();
         selectRule(static_cast<int>(rules.size()) - 1, true);
         markProfileChanged();
     }
-    if (availableWidth >= PluginUi::ButtonWidth(addRule) + style.ItemSpacing.x + PluginUi::ButtonWidth(addGroup))
+    if (wide)
         ImGui::SameLine();
-    if (PluginUi::SubtleButton(addGroup)) {
+    if (PluginUi::SubtleButton(addGroup, {actionWidth, 0})) {
         nameInput.clear();
         ImGui::OpenPopup("newRuleGroup");
     }
@@ -272,6 +429,13 @@ void Highlighter::drawRuleList(float height) {
         dirty = true;
     }
 
+    const auto* payload = ImGui::GetDragDropPayload();
+    int dragging = -1;
+    if (payload && payload->IsDataType(rulePayload) && payload->DataSize == sizeof(DragRule)) {
+        auto source = *static_cast<const DragRule*>(payload->Data);
+        if (source.profile == settings.active && source.index >= 0 && source.index < static_cast<int>(rules.size()))
+            dragging = source.index;
+    }
     std::vector<std::vector<int>> members;
     std::vector<RuleListRow> rows;
     if (!groups.empty()) {
@@ -291,7 +455,7 @@ void Highlighter::drawRuleList(float height) {
                 for (int index : members[i])
                     rows.push_back({RuleListKind::Rule, index, i});
         }
-        if (!members.back().empty()) {
+        if (!members.back().empty() || dragging >= 0) {
             rows.push_back({RuleListKind::Ungrouped, 0});
             for (int index : members.back())
                 rows.push_back({RuleListKind::Rule, index});
@@ -328,14 +492,27 @@ void Highlighter::drawRuleList(float height) {
         int remove = -1;
         int duplicate = -1;
         int removeGroup = 0;
+        int insertAt = -1, destination = 0;
         if (ImGui::BeginChild("ruleRows", {0.f, listHeight})) {
             revealRuleInList = false;
             revealRuleGroup = 0;
+            const auto first = ImGui::GetCursorScreenPos();
+            auto rowAt = [&](int i) {
+                return groups.empty() ? RuleListRow{RuleListKind::Rule, i} : rows[i];
+            };
             ImGuiListClipper clipper;
             clipper.Begin(rowCount, rowHeight);
+            if (dragging >= 0)
+                for (int i = 0; i < rowCount; ++i) {
+                    auto row = rowAt(i);
+                    if (row.kind == RuleListKind::Rule && row.index == dragging) {
+                        clipper.IncludeItemByIndex(i);
+                        break;
+                    }
+                }
             while (clipper.Step()) {
                 for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
-                    const auto row = groups.empty() ? RuleListRow{RuleListKind::Rule, i} : rows[i];
+                    const auto row = rowAt(i);
                     if (row.kind == RuleListKind::Group) {
                         if (drawRuleGroupRow(groups[row.index], members[row.index].size()))
                             removeGroup = groups[row.index].id;
@@ -354,12 +531,57 @@ void Highlighter::drawRuleList(float height) {
                     }
                 }
             }
+            const auto region = ImGui::GetCurrentWindow()->InnerClipRect;
+            if (dragging >= 0 && ImGui::BeginDragDropTargetCustom(region, ImGui::GetID("##moveRule"))) {
+                const auto* drop = ImGui::AcceptDragDropPayload(rulePayload,
+                    ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
+                if (drop) {
+                    const float y = ImGui::GetIO().MousePos.y;
+                    const int line = std::clamp(int((y - first.y + style.ItemSpacing.y * .5f) / rowHeight),
+                                                0, rowCount - 1);
+                    const auto row = rowAt(line);
+                    const float topY = first.y + line * rowHeight;
+                    const bool after = row.kind == RuleListKind::Rule && y >= topY + ImGui::GetFrameHeight() * .5f;
+                    int gap;
+                    if (row.kind == RuleListKind::Rule) {
+                        gap = row.index + int(after);
+                        destination = rules[row.index].groupId;
+                    } else {
+                        const bool grouped = row.kind == RuleListKind::Group;
+                        destination = grouped ? groups[row.index].id : 0;
+                        const auto& groupRows = grouped ? members[row.index] : members.back();
+                        gap = groupRows.empty() ? static_cast<int>(rules.size()) : groupRows.front();
+                    }
+                    const float marker = std::clamp(topY + (after || row.kind != RuleListKind::Rule ? rowHeight : 0)
+                                                    - style.ItemSpacing.y * .5f, region.Min.y + 1, region.Max.y - 1);
+                    auto* draw = ImGui::GetWindowDrawList();
+                    draw->AddLine({region.Min.x, marker}, {region.Max.x, marker},
+                                  ImGui::GetColorU32(ImGuiCol_CheckMark), 2.f);
+                    if (drop->IsDelivery())
+                        insertAt = gap;
+                    else if (ImGui::GetScrollMaxY() > 0) {
+                        const float edge = std::min(rowHeight * .7f, region.GetHeight() * .22f);
+                        const float speed = rowHeight * 10.f * ImGui::GetIO().DeltaTime;
+                        if (y < region.Min.y + edge)
+                            ImGui::SetScrollY(ImGui::GetScrollY() - speed);
+                        else if (y > region.Max.y - edge)
+                            ImGui::SetScrollY(ImGui::GetScrollY() + speed);
+                    }
+                }
+                ImGui::EndDragDropTarget();
+            }
         }
         ImGui::EndChild();
+        if (insertAt >= 0) {
+            if (int moved = current.moveRule(dragging, insertAt, destination); moved >= 0) {
+                selectRule(moved);
+                markProfileChanged();
+            }
+        }
         if (removeGroup) {
             current.removeRuleGroup(removeGroup);
             revealRuleInList = true;
-            markProfileChanged(true);
+            markProfileChanged();
         }
         if (remove >= 0) {
             rules.erase(rules.begin() + remove);
@@ -367,15 +589,13 @@ void Highlighter::drawRuleList(float height) {
             if (remove < ruleIndex)
                 --ruleIndex;
             ruleIndex = std::min(ruleIndex, std::max(0, static_cast<int>(rules.size()) - 1));
-            markProfileChanged(true);
+            markProfileChanged();
         } else if (duplicate >= 0) {
             const auto& original = rules[duplicate];
-            const auto* unique = catalog.selectedUnique(original);
-            std::string title = !original.name.empty() ? original.name
-                                : unique ? unique->name[ru] : typeName(original.category);
+            std::string title = !original.name.empty() ? original.name : typeName(original.category);
             current.duplicateRule(duplicate, title + tr(" (copy)", " (копия)"));
             selectRule(duplicate + 1, true);
-            markProfileChanged(true);
+            markProfileChanged();
         }
     }
     PluginUi::EndCard();
@@ -409,7 +629,7 @@ bool Highlighter::drawRuleGroupRow(RuleGroup& group, size_t count) {
     ImGui::PushID("ruleGroups");
     ImGui::PushID(group.id);
     if (ImGui::Checkbox("##groupEnabled", &group.enabled))
-        markProfileChanged(true);
+        markProfileChanged();
     PluginUi::Tip(tr("Enable all active rules in this group", "Включить активные правила этой группы"));
     ImGui::SameLine();
     const auto& style = ImGui::GetStyle();
@@ -422,8 +642,7 @@ bool Highlighter::drawRuleGroupRow(RuleGroup& group, size_t count) {
     }
     ImGui::PopStyleColor();
     if (ImGui::IsItemVisible()) {
-        const std::string title = std::string(group.collapsed ? ICON_FA_ANGLE_RIGHT : ICON_FA_ANGLE_DOWN) +
-                                  "  " + group.name + "  (" + std::to_string(count) + ")";
+        const std::string title = group.name + "  (" + std::to_string(count) + ")";
         auto pos = ImGui::GetItemRectMin();
         pos.x += style.FramePadding.x;
         pos.y += style.FramePadding.y;
@@ -439,7 +658,7 @@ bool Highlighter::drawRuleGroupRow(RuleGroup& group, size_t count) {
     }
     PluginUi::Tip(group.name.c_str());
     ImGui::SameLine();
-    if (PluginUi::SubtleButton(ICON_FA_PEN "###renameGroup", {side, side})) {
+    if (actionButton(Action::Rename)) {
         nameInput = group.name;
         ImGui::OpenPopup("renameRuleGroup");
     }
@@ -447,7 +666,7 @@ bool Highlighter::drawRuleGroupRow(RuleGroup& group, size_t count) {
     if (drawRuleGroupNamePopup("renameRuleGroup", group.name))
         dirty = true;
     ImGui::SameLine();
-    if (PluginUi::SubtleButton(ICON_FA_TRASH_CAN "###deleteGroup", {side, side}))
+    if (actionButton(Action::Delete))
         ImGui::OpenPopup("deleteRuleGroup");
     PluginUi::Tip(tr("Delete group", "Удалить группу"));
     const char* message = group.enabled
@@ -462,65 +681,8 @@ bool Highlighter::drawRuleGroupRow(RuleGroup& group, size_t count) {
     return remove;
 }
 
-bool Highlighter::drawRuleRow(Rule& r, int i, bool paused, int& duplicate) {
-    const float side = ImGui::GetFrameHeight();
-    ImGui::PushID(i);
-    if (ImGui::Checkbox("##enabled", &r.enabled))
-        markProfileChanged();
-    ImGui::OpenPopupOnItemClick("ruleActions");
-    ImGui::SameLine();
-    if (ImGui::ColorButton("##ruleColor", rgbVector(r.color),
-                           ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop,
-                           ImVec2(side, side)))
-        selectRule(i);
-    ImGui::OpenPopupOnItemClick("ruleActions");
-    ImGui::SameLine();
-    std::string label = typeName(r.category);
-    auto c = catalog.categories.find(r.category);
-    if (!r.bases.empty() && c != catalog.categories.end())
-        label += " · " + baseSummary(c->second, r);
-    const auto* unique = catalog.selectedUnique(r);
-    const auto& title = !r.name.empty() ? r.name : unique ? unique->name[ru] : label;
-    float labelWidth =
-        std::max(1.f, ImGui::GetContentRegionAvail().x - 2 * (side + ImGui::GetStyle().ItemSpacing.x));
-    const auto& style = ImGui::GetStyle();
-    const bool selected = ruleIndex == i;
-    ImGui::PushStyleColor(ImGuiCol_Button, selected ? style.Colors[ImGuiCol_Header] : ImVec4{0, 0, 0, 0});
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, style.Colors[ImGuiCol_HeaderHovered]);
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, style.Colors[ImGuiCol_HeaderActive]);
-    if (ImGui::Button("##rule", {labelWidth, side}))
-        selectRule(i);
-    ImGui::PopStyleColor(3);
-    const auto pos = ImGui::GetItemRectMin();
-    auto* draw = ImGui::GetWindowDrawList();
-    draw->PushClipRect(pos, {pos.x + labelWidth, pos.y + side}, true);
-    float iconSize = std::min(side, ImGui::GetTextLineHeight() * 1.35f);
-    float iconX = pos.x + ImGui::GetStyle().FramePadding.x;
-    float textX = iconX + iconSize + ImGui::GetStyle().ItemInnerSpacing.x;
-    if (ImGui::IsItemVisible())
-        drawRuleIcon(r, {iconX, pos.y + (side - iconSize) * .5f}, iconSize);
-    if (paused)
-        ImGui::PushStyleColor(ImGuiCol_Text, style.Colors[ImGuiCol_TextDisabled]);
-    if (textX < pos.x + labelWidth)
-        ImGui::RenderTextEllipsis(draw, {textX, pos.y + (side - ImGui::GetTextLineHeight()) * .5f},
-                                  {pos.x + labelWidth, pos.y + side}, pos.x + labelWidth, title.c_str(),
-                                  nullptr, nullptr);
-    if (paused)
-        ImGui::PopStyleColor();
-    draw->PopClipRect();
-    if (ImGui::BeginPopupContextItem("ruleActions")) {
-        if (ImGui::MenuItem(tr(ICON_FA_COPY "  Duplicate rule", ICON_FA_COPY "  Дублировать правило")))
-            duplicate = i;
-        ImGui::EndPopup();
-    }
-    if (ImGui::IsItemHovered()) {
-        if (!r.name.empty())
-            ImGui::SetTooltip("%s\n%s", r.name.c_str(), label.c_str());
-        else if (textX - pos.x + ImGui::CalcTextSize(title.c_str()).x > labelWidth)
-            ImGui::SetTooltip("%s", title.c_str());
-    }
-    ImGui::SameLine();
-    if (PluginUi::SubtleButton(ICON_FA_PEN "###renameRule", {side, side})) {
+void Highlighter::drawRename(Rule& r, const std::string& label) {
+    if (actionButton(Action::Rename)) {
         nameInput = r.name;
         ImGui::OpenPopup("ruleName");
     }
@@ -545,59 +707,77 @@ bool Highlighter::drawRuleRow(Rule& r, int i, bool paused, int& duplicate) {
             ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
-    ImGui::SameLine();
-    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(143, 43, 49, 255));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(184, 52, 61, 255));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(113, 32, 40, 255));
-    if (ImGui::Button(ICON_FA_TRASH_CAN "###delete", {side, side}))
-        ImGui::OpenPopup("deleteRule");
-    ImGui::PopStyleColor(3);
-    PluginUi::Tip(tr("Delete rule", "Удалить правило"));
-    auto message = std::string(tr("Delete this rule?", "Удалить это правило?")) + "\n" + title;
-    const bool remove = PluginUi::ConfirmPopup("deleteRule", message.c_str(), tr("Delete", "Удалить"),
-                                               tr("Cancel", "Отмена"));
-    ImGui::PopID();
-    return remove;
 }
 
-void Highlighter::drawDisplaySettings() {
-    PluginUi::BeginCard("displayCard");
-    PluginUi::Heading(ICON_FA_EYE, tr("Highlight in", "Где подсвечивать"));
-    const char* labels[] = {tr("Inventory", "Инвентарь"), tr("Stash", "Тайник"), tr("Vendors", "Торговцы")};
-    for (int i = 0; i < 3; ++i) {
-        ImGui::PushID(i);
-        if (PluginUi::Check(labels[i], "scope", &profile().scopes[i]))
-            markProfileChanged();
-        ImGui::PopID();
+bool Highlighter::drawRuleRow(Rule& r, int i, bool paused, int& duplicate) {
+    const float side = ImGui::GetFrameHeight();
+    ImGui::PushID(i);
+    if (ImGui::Checkbox("##enabled", &r.enabled))
+        markProfileChanged();
+    ImGui::SameLine();
+    drawRuleImages(r, side, i);
+    ImGui::SameLine();
+    std::string label = typeName(r.category);
+    auto c = catalog.categories.find(r.category);
+    if (!r.bases.empty() && c != catalog.categories.end())
+        label += " · " + baseSummary(c->second, r);
+    const auto& title = r.name.empty() ? label : r.name;
+    const float actionGap = std::min(2.f, ImGui::GetStyle().ItemSpacing.x);
+    const float labelWidth = std::max(1.f, ImGui::GetContentRegionAvail().x - 3 * (side + actionGap));
+    const auto& style = ImGui::GetStyle();
+    const bool selected = ruleIndex == i;
+    ImGui::PushStyleColor(ImGuiCol_Button, selected ? style.Colors[ImGuiCol_Header] : ImVec4{0, 0, 0, 0});
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, style.Colors[ImGuiCol_HeaderHovered]);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, style.Colors[ImGuiCol_HeaderActive]);
+    if (ImGui::Button("##rule", {labelWidth, side}))
+        selectRule(i);
+    ImGui::PopStyleColor(3);
+    const auto pos = ImGui::GetItemRectMin();
+    auto* draw = ImGui::GetWindowDrawList();
+    draw->PushClipRect(pos, {pos.x + labelWidth, pos.y + side}, true);
+    float textX = pos.x + style.FramePadding.x;
+    paused |= !r.enabled || !r.style.visible();
+    if (selected)
+        draw->AddRectFilled(pos, {pos.x + 2.f, pos.y + side}, ImGui::GetColorU32(ImGuiCol_CheckMark));
+    if (paused)
+        ImGui::PushStyleColor(ImGuiCol_Text, style.Colors[ImGuiCol_TextDisabled]);
+    if (textX < pos.x + labelWidth)
+        ImGui::RenderTextEllipsis(draw, {textX, pos.y + (side - ImGui::GetTextLineHeight()) * .5f},
+                                  {pos.x + labelWidth, pos.y + side}, pos.x + labelWidth, title.c_str(),
+                                  nullptr, nullptr);
+    if (paused)
+        ImGui::PopStyleColor();
+    draw->PopClipRect();
+    if (ImGui::BeginDragDropSource()) {
+        const DragRule drag{settings.active, i};
+        ImGui::SetDragDropPayload(rulePayload, &drag, sizeof(drag));
+        ImGui::TextUnformatted(title.c_str());
+        ImGui::EndDragDropSource();
     }
-    PluginUi::EndCard();
-    ImGui::Spacing();
-    PluginUi::BeginCard("transparencyCard");
-    PluginUi::Heading(ICON_FA_EYE, tr("Highlight style", "Вид подсветки"));
-    const char* fillLabel = tr("Fill transparency", "Прозрачность заливки");
-    const char* borderLabel = tr("Border transparency", "Прозрачность рамки");
-    const char* stroke = tr("Border width", "Толщина рамки");
-    PluginUi::LabelColumn col({fillLabel, borderLabel, stroke});
-    const char* tip = tr("0% is fully opaque. 100% is invisible.",
-                         "0% — полностью непрозрачно. 100% — полностью прозрачно.");
-    if (PluginUi::SliderIntRow(col, fillLabel, "##fillTransparency", &settings.fillTransparency, 0, 100,
-                               "%d%%", tip))
-        dirty = true;
-    if (PluginUi::SliderIntRow(col, borderLabel, "##borderTransparency", &settings.borderTransparency, 0, 100,
-                               "%d%%", tip))
-        dirty = true;
-    col.Row(stroke);
-    dirty |= ImGui::SliderFloat("##borderWidth", &settings.borderWidth, 0, 10,
-                                tr("%.1f px", "%.1f пикс."), ImGuiSliderFlags_AlwaysClamp);
-    PluginUi::EndCard();
-    ImGui::Spacing();
-    PluginUi::BeginCard("languageCard");
-    PluginUi::Heading(ICON_FA_SLIDERS, tr("Menu language", "Язык меню"));
-    ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x, 15.f * ImGui::GetFontSize()));
-    if (PluginUi::Combo("##language", settings.language,
-                        {tr("Follow Fixer", "Как в Fixer"), "English", "Русский"}))
-        dirty = true;
-    PluginUi::EndCard();
+    if (ImGui::IsItemHovered()) {
+        if (!r.name.empty())
+            ImGui::SetTooltip("%s\n%s", r.name.c_str(), label.c_str());
+        else if (textX - pos.x + ImGui::CalcTextSize(title.c_str()).x > labelWidth)
+            ImGui::SetTooltip("%s", title.c_str());
+    }
+    ImGui::SameLine(0, actionGap);
+    drawRename(r, label);
+    ImGui::SameLine(0, actionGap);
+    if (actionButton(Action::Copy))
+        duplicate = i;
+    PluginUi::Tip(tr("Duplicate rule", "Дублировать правило"));
+    ImGui::SameLine(0, actionGap);
+    if (actionButton(Action::Delete))
+        ImGui::OpenPopup("deleteRule");
+    PluginUi::Tip(tr("Delete rule", "Удалить правило"));
+    bool remove = false;
+    if (ImGui::IsPopupOpen("deleteRule")) {
+        const auto message = std::string(tr("Delete this rule?", "Удалить это правило?")) + "\n" + title;
+        remove = PluginUi::ConfirmPopup("deleteRule", message.c_str(), tr("Delete", "Удалить"),
+                                        tr("Cancel", "Отмена"));
+    }
+    ImGui::PopID();
+    return remove;
 }
 
 }

@@ -8,7 +8,7 @@
 #include <unordered_map>
 
 namespace items {
-inline constexpr char uniqueModIcon[] = "UniqueModDot";
+
 inline constexpr int implicitGroup = 4;
 inline constexpr char shieldsType[] = "Shields";
 inline constexpr std::array shieldSubtypes{"Crest Shields", "Targes", "Tower Shields"};
@@ -21,7 +21,8 @@ using Text = std::array<std::string, 2>;
 
 struct ModType {
     Text text;
-    std::string icon;
+    int sprite = -1;
+
     std::map<std::string, int> byId;
     std::unordered_map<uint32_t, int> byHash;
     std::set<int> tiers;
@@ -63,11 +64,13 @@ struct Category {
     std::unordered_map<uint32_t, int> sidesByHash;
     std::set<std::string> desecratedIds;
     std::set<uint32_t> desecratedHashes;
+
+    bool isDesecratedKey(const std::string& key) const;
 };
 
 struct Catalog {
     struct BaseDetails {
-        int sprite, level;
+        int level;
         Text description;
         Text stats;
         int defence = 0;
@@ -75,12 +78,14 @@ struct Catalog {
 
     struct UniqueItem {
         Text name, description, details;
-        std::string icon;
+        int sprite = -1;
+
         std::set<std::string> aliases;
         std::set<std::string> previousBases;
-        int sprite = -1;
+
         std::set<std::string> bases;
         Category modifiers;
+        std::set<std::string> skills;
         bool partial = false;
 
         bool matches(const std::string& path, const std::string& itemName) const {
@@ -94,8 +99,13 @@ struct Catalog {
 
     std::unordered_map<std::string, BaseDetails> baseDetails;
     std::map<std::string, Text> grantedSkills;
-    std::unordered_map<std::string, int> skillSprites;
+
     std::unordered_map<std::string, std::string> skillAliases;
+    std::unordered_map<std::string, int> baseSprites, skillSprites, mechanics, typeSprites;
+    int baseSprite(const std::string& path) const;
+    int skillSprite(const std::string& id) const;
+    std::set<std::string> availableSkills(const Rule& rule) const;
+    bool normalizeSkill(Rule& rule) const;
     std::unordered_map<std::string, std::set<std::string>> skillsByBase;
 
     std::map<std::string, Category> categories;
@@ -105,13 +115,19 @@ struct Catalog {
     std::vector<std::set<std::string>> modPools;
     std::unordered_map<std::string, size_t> poolByBase;
 
+    std::map<std::string, std::string> resources;
+    std::string steamBuild;
+    const std::set<std::string>* poolFor(const std::string& base) const;
+    const std::string& typeFor(const std::string& path) const;
+    static std::string readSteamBuild(std::istream& manifest);
+    int checkResources(std::istream& input) const;
     static Catalog load(const std::filesystem::path& path);
     bool migrateVariants(Rule& rule) const;
     const UniqueItem* selectedUnique(const Rule& rule) const;
     const Category& modifiersFor(const Rule& rule, const Category& fallback) const;
     bool offersUnique(const UniqueItem& unique, const Rule& rule) const;
     const std::string& canonicalSkill(const std::string& id) const;
-    int skillSprite(const std::string& id) const;
+
     std::set<std::string> availablePoolMods(const Rule& rule) const;
 };
 

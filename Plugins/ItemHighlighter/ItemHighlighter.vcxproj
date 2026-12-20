@@ -41,7 +41,6 @@
     <ClCompile Include="src\ui\ItemIcons.cpp" />
     <ClCompile Include="src\ui\ItemPicker.cpp" />
     <ClCompile Include="src\ui\Overlay.cpp" />
-    <ClCompile Include="src\ui\RankingEditor.cpp" />
     <ClCompile Include="src\ui\RuleEditor.cpp" />
     <ClCompile Include="src\ui\Settings.cpp" />
     <ClInclude Include="src\Catalog.h" />
@@ -52,17 +51,23 @@
     <ClInclude Include="src\game\Inventory.h" />
     <ClInclude Include="src\game\Scanner.h" />
     <ClInclude Include="src\game\WellOfSouls.h" />
-    <ClInclude Include="src\ui\ItemIcons.h" />
+    <ClInclude Include="src\game\Unveil.h" />
     <ClInclude Include="src\ui\ItemPicker.h" />
     <ClInclude Include="src\ui\RuleColor.h" />
     <ClInclude Include="lib\nlohmann\json.hpp" />
     <None Include="catalog.json" />
+    <None Include="resources\icons.png" />
+    <None Include="resources\uniques.png" />
+    <None Include="..\..\tools\embed-icon.ps1" />
     <None Include="..\..\build.ps1" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Target Name="Clean">
     <ItemGroup>
-      <BuildOutput Include="$(OutDir)ItemHighlighter.dll;$(OutDir)catalog.json;$(IntDir)ItemHighlighter.lib;$(IntDir)ItemHighlighter.exp;$(IntDir)*.obj;$(IntDir)MechanicIcons.inc" />
+      <BuildOutput Include="$(RepoRoot)build\vs\ItemHighlighter.dll;$(RepoRoot)build\vs\catalog.json" />
+      <BuildOutput Include="$(RepoRoot)build\vs\obj\ItemHighlighter.lib;$(RepoRoot)build\vs\obj\ItemHighlighter.exp;$(RepoRoot)build\vs\obj\ItemAtlas.inc" />
+      <BuildOutput Include="@(ClCompile->'$(RepoRoot)build\vs\obj\%(Filename).obj')" />
+      <BuildOutput Include="$(RepoRoot)build\vs\obj\imgui.obj;$(RepoRoot)build\vs\obj\imgui_draw.obj;$(RepoRoot)build\vs\obj\imgui_tables.obj;$(RepoRoot)build\vs\obj\imgui_widgets.obj" />
     </ItemGroup>
     <Delete Files="@(BuildOutput)" />
   </Target>

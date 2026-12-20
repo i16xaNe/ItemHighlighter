@@ -1,94 +1,8 @@
 #include "Highlighter.h"
-#include "ItemIcons.h"
 #include "imgui/imgui_internal.h"
 #include <charconv>
 
 namespace items {
-
-struct ModifierSection {
-    const char* en;
-    const char* ru;
-    std::initializer_list<std::string_view> icons;
-};
-
-const ModifierSection* modifierSection(const ModType& mod) {
-    static const ModifierSection sections[] = {
-        {"Resistances",
-         "Сопротивления",
-         {"GearFireRes", "GearColdRes", "GearLightningRes", "GearChaosRes", "GearElementRes",
-          "GearMixedRes"}},
-        {"Attributes", "Атрибуты", {"GearStrength", "GearDexterity", "GearIntelligence", "GearAttributes"}},
-        {"Life, mana and spirit",
-         "Здоровье, мана и дух",
-         {"GearLife", "GearLifeGain", "GearLifeLeech", "GearLifeRegen", "GearMana", "GearManaGain",
-          "GearManaLeech", "GearManaRegen", "GearSpirit"}},
-        {"Defences",
-         "Защита",
-         {"GearArmour", "GearArmourMix", "GearBlock", "GearDeflect", "GearEnergyShield", "GearEvasion",
-          "GearRecharge", "GearCritGuard", "GearStunThreshold", "GearThorns"}},
-        {"Damage",
-         "Урон",
-         {"GearPhysical", "GearColdDamage", "GearFireDamage", "GearLightningDamage", "GearChaosDamage",
-          "GearElementDamage", "GearPenetration", "GearArmourBreak"}},
-        {"Critical strikes and accuracy",
-         "Критические удары и меткость",
-         {"GearCritChance", "GearCritDamage", "GearAccuracy"}},
-        {"Speed and cooldowns",
-         "Скорость и перезарядка",
-         {"GearMovement", "GearAttackSpeed", "GearCastSpeed", "GearCooldown", "GearReload"}},
-        {"Ailments and debuffs",
-         "Состояния и ослабления",
-         {"GearAilment", "GearBleed", "GearBlind", "GearFreeze", "GearIgnite", "GearPoison", "GearShock",
-          "GearPin", "GearStun", "GearKnockback", "GearCurse", "GearMark"}},
-        {"Skills and minions",
-         "Умения и приспешники",
-         {"GearArea", "GearBanner", "GearBow", "GearCompanion", "GearDuration", "GearGrenade", "GearMelee",
-          "GearMinion", "GearOffering", "GearPlant", "GearProjectile", "GearShapeshift", "GearSkillLevel",
-          "GearSpell", "GearTotem", "GearWarcry"}},
-        {"Flasks, charms and charges",
-         "Флаконы, обереги и заряды",
-         {"GearCharge", "GearCharm", "GearFlask", "GearRage", "TypeCharms"}},
-        {"Loot and rewards",
-         "Добыча и награды",
-         {"GearRarity", "experience", "gold", "itemrarity", "rarechest", "strongbox", "waystones"}},
-        {"Monsters",
-         "Монстры",
-         {"MapMonster", "effectiveness", "magicmonsters", "mapboss", "monsterrarity", "packsize",
-          "raremonsters"}},
-        {"Player modifiers", "Свойства игрока", {"MapPlayer"}},
-        {"Map mechanics",
-         "Механики карт",
-         {"abyss", "abyssaldepths", "azmerispirit", "breach", "delirium", "essence", "expedition",
-          "expeditionremnant", "incursion", "randommodifier", "ritual", "rogueexile", "shrine", "stonecircle",
-          "MapAbyss"}},
-        {"Desecrated", "Очернённые", {"Desecrated"}},
-        {"Unique properties", "Уникальные свойства", {uniqueModIcon}},
-        {"Other", "Прочее", {}}};
-    static const auto byIcon = [] {
-        std::unordered_map<std::string_view, const ModifierSection*> result;
-        for (const auto& section : sections)
-            for (auto icon : section.icons)
-                result.emplace(icon, &section);
-        return result;
-    }();
-    if (mod.desecrated)
-        return byIcon.at("Desecrated");
-    std::string_view icon = mod.icon;
-    for (std::string_view prefix : {"MapMonster", "MapPlayer"})
-        if (icon.starts_with(prefix))
-            icon = prefix;
-    if (auto it = byIcon.find(icon); it != byIcon.end())
-        return it->second;
-    const std::string_view stat = mod.primaryStat;
-    if (stat.ends_with("damage_resistance_%") || stat.find("resist_all_elements") != stat.npos)
-        return byIcon.at("GearElementRes");
-    if (stat == "additional_strength" || stat == "additional_dexterity" ||
-        stat == "additional_intelligence" || stat == "additional_all_attributes")
-        return byIcon.at("GearAttributes");
-    if (mod.icon.starts_with("Map") || stat.starts_with("tower_"))
-        return byIcon.at("MapAbyss");
-    return &sections[std::size(sections) - 1];
-}
 
 namespace {
 
@@ -132,8 +46,15 @@ void sortChoices(std::vector<Choice>& options, bool russian) {
         labels.emplace(option.id, toWideString(option.label));
     const auto* locale = russian ? L"ru-RU" : L"en-US";
     std::sort(options.begin(), options.end(), [&](const Choice& a, const Choice& b) {
-        if (a.section != b.section)
-            return std::less<>{}(a.section, b.section);
+        auto pinned = [](const std::string& id) {
+            if (id.empty() || id == anyType)
+                return 0;
+            return id == Rule::anyGrantedSkill ? 1 : 2;
+        };
+        if (a.desecrated != b.desecrated)
+            return !a.desecrated;
+        if (pinned(a.id) != pinned(b.id))
+            return pinned(a.id) < pinned(b.id);
         int order =
             CompareStringEx(locale, NORM_IGNORECASE | NORM_IGNORESYMBOLS | SORT_DIGITSASNUMBERS,
                             labels.at(a.id).c_str(), -1, labels.at(b.id).c_str(), -1, nullptr, nullptr, 0);
@@ -197,14 +118,6 @@ std::vector<Choice> Highlighter::baseChoices(const Category& c, const Rule& r) c
                   [](const Choice& a, const Choice& b) { return tierBefore(a.id, b.id); });
     } else {
         std::map<std::string, int> counts;
-        for (const auto& opt : options)
-            ++counts[opt.label];
-        for (auto& opt : options) {
-            auto info = catalog.baseDetails.find(opt.id);
-            if (counts[opt.label] > 1 && info != catalog.baseDetails.end() && info->second.level > 0)
-                opt.label += tr(" · Lv. ", " · Ур. ") + std::to_string(info->second.level);
-        }
-        counts.clear();
         std::map<std::string, int> sequence;
         for (const auto& opt : options)
             ++counts[opt.label];
@@ -212,15 +125,6 @@ std::vector<Choice> Highlighter::baseChoices(const Category& c, const Rule& r) c
             if (counts[opt.label] > 1)
                 opt.label += tr(" · Variant ", " · Вариант ") + std::to_string(++sequence[opt.label]);
         sortChoices(options, ru);
-        if (r.category != anyType && !catalog.baseDetails.empty()) {
-            const auto defence = [&](const Choice& choice) {
-                const auto it = catalog.baseDetails.find(choice.id);
-                return it == catalog.baseDetails.end() ? 0 : it->second.defence;
-            };
-            std::stable_sort(options.begin(), options.end(), [&](const Choice& a, const Choice& b) {
-                return defence(a) > defence(b);
-            });
-        }
     }
     return options;
 }
@@ -257,13 +161,17 @@ void Highlighter::chooseBases(Rule& r, const Category& c) {
             textWidth = std::max(textWidth, ImGui::CalcTextSize(label).x + ImGui::GetFrameHeight() +
                                                 style.ItemSpacing.x);
     const auto viewport = ImGui::GetMainViewport()->WorkSize;
-    const float width = textWidth + 2 * ImGui::GetFrameHeight() + 2 * style.ItemSpacing.x +
+    const float width = textWidth + 3 * ImGui::GetFrameHeight() + 2 * style.ItemSpacing.x +
                         style.ScrollbarSize + 4 * style.FramePadding.x + 2 * style.WindowPadding.x;
     const float popupWidth =
         std::min(std::max(width, ImGui::CalcItemWidth()), viewport.x - 2 * style.DisplaySafeAreaPadding.x);
     const float maxHeight =
         std::min(10 * ImGui::GetFrameHeightWithSpacing() + 2 * style.WindowPadding.y, viewport.y * .55f);
     ImGui::SetNextWindowSizeConstraints({popupWidth, 0}, {popupWidth, maxHeight});
+    if (!r.bases.empty()) {
+        inlineIcon(catalog.baseSprite(previewBase(r)), ImGui::GetFrameHeight());
+        ImGui::SetNextItemWidth(-1.f);
+    }
     if (!ImGui::BeginCombo("##bases", baseSummary(c, r).c_str()))
         return;
     if (ImGui::IsWindowAppearing()) {
@@ -291,45 +199,27 @@ void Highlighter::chooseBases(Rule& r, const Category& c) {
     auto drawBase = [&](const Choice& opt) {
         bool selected = r.bases.contains(opt.id);
         ImGui::PushID(opt.id.c_str());
-        auto info = catalog.baseDetails.find(opt.id);
-        const auto pos = ImGui::GetCursorScreenPos();
-        const auto spacing = style.ItemInnerSpacing;
-        const float side = ImGui::GetFrameHeight();
-        const bool hasArt = info != catalog.baseDetails.end() && info->second.sprite >= 0;
-        if (hasArt)
-            ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, ImVec2{side + 2 * spacing.x, spacing.y});
+        const auto sprite = catalog.baseSprite(opt.id);
+        inlineIcon(sprite, ImGui::GetFrameHeight());
         bool toggled = ImGui::Checkbox(opt.label.c_str(), &selected);
-        if (hasArt) {
-            ImGui::PopStyleVar();
-            if (ImGui::IsItemVisible())
-                drawModIcon("BaseItems", {pos.x + side + spacing.x, pos.y}, side, info->second.sprite);
-        }
-        if (info != catalog.baseDetails.end()) {
-            const auto& description = info->second.description[ru];
-            const auto& stats = info->second.stats[ru];
-            if ((info->second.level > 0 || !description.empty() || !stats.empty()) &&
-                ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && ImGui::BeginTooltip()) {
-                if (hasArt) {
-                    const float artSize = ImGui::GetFontSize() * 3.5f;
-                    drawModIcon("BaseItems", ImGui::GetCursorScreenPos(), artSize, info->second.sprite);
-                    ImGui::Dummy({artSize, artSize});
-                    ImGui::SameLine();
-                }
-                ImGui::BeginGroup();
-                ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetFontSize() * 26.f);
-                ImGui::TextUnformatted(opt.label.c_str());
-                if (!stats.empty())
-                    ImGui::TextUnformatted(stats.c_str());
-                else if (info->second.level > 0)
-                    ImGui::TextDisabled(tr("Requires level %d", "Требуется уровень %d"), info->second.level);
-                if (!description.empty()) {
-                    ImGui::Spacing();
-                    ImGui::TextUnformatted(description.c_str());
-                }
-                ImGui::PopTextWrapPos();
-                ImGui::EndGroup();
-                ImGui::EndTooltip();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+            ImGui::BeginTooltip();
+            ImGui::PushTextWrapPos(30.f * ImGui::GetFontSize());
+            const float size = 4.f * ImGui::GetFontSize();
+            if (drawIcon(sprite, ImGui::GetCursorScreenPos(), size))
+                ImGui::Dummy({size, size});
+            ImGui::TextUnformatted(opt.label.c_str());
+            if (auto info = catalog.baseDetails.find(opt.id); info != catalog.baseDetails.end()) {
+                const auto& d = info->second;
+                if (d.level)
+                    ImGui::Text(tr("Level %d", "Уровень %d"), d.level);
+                for (auto line : {&d.stats[ru], &d.description[ru]})
+                    if (!line->empty())
+                        ImGui::TextUnformatted(line->c_str());
             }
+            ImGui::TextDisabled("%s", opt.id.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::EndTooltip();
         }
         if (toggled) {
             if (selected)
@@ -398,21 +288,20 @@ void Highlighter::chooseBases(Rule& r, const Category& c) {
 }
 
 bool Highlighter::select(const char* id, const std::string& preview, std::string& key,
-                         const std::function<std::vector<Choice>()>& options, const std::string& previewIcon,
-                         int previewSprite) {
+                         const std::function<std::vector<Choice>()>& options) {
     bool edited = false;
     const ImGuiID pickerID = ImGui::GetID(id);
-    const float width = ImGui::CalcItemWidth();
+    const float width = std::max(ImGui::CalcItemWidth(), std::min(ImGui::GetFontSize() * 35.f,
+        ImGui::GetMainViewport()->WorkSize.x * .85f));
     const float maxHeight =
         std::min(ImGui::GetMainViewport()->WorkSize.y * .4f,
                  ImGui::GetFrameHeightWithSpacing() + 12 * ImGui::GetTextLineHeightWithSpacing());
     ImGui::SetNextWindowSizeConstraints({width, 0}, {width, maxHeight});
-    if (ImGui::BeginCombo(id, previewIcon.empty() ? preview.c_str() : nullptr)) {
+    if (ImGui::BeginCombo(id, preview.c_str())) {
         if (ImGui::IsWindowAppearing()) {
             search.clear();
             searchOptions = options();
-            if (!searchOptions.empty() && searchOptions.front().section)
-                sortChoices(searchOptions, ru);
+            sortChoices(searchOptions, ru);
             ImGui::SetKeyboardFocusHere();
         }
         ImGui::SetNextItemWidth(-1);
@@ -426,55 +315,38 @@ bool Highlighter::select(const char* id, const std::string& preview, std::string
                 ImGui::SetScrollY(0);
             bool found = false;
             ImGui::PushID(static_cast<int>(pickerID));
-            const ModifierSection* previous = nullptr;
-            bool showSection = true, matchesSection = false;
-            const bool grouped =
-                !searchOptions.empty() && searchOptions.front().section != searchOptions.back().section;
             for (const auto& option : searchOptions) {
-                if (option.section && option.section != previous) {
-                    previous = option.section;
-                    const char* name = tr(previous->en, previous->ru);
-                    matchesSection =
-                        !query.empty() && (contains(previous->en, query) || contains(previous->ru, query));
-                    showSection = !grouped || !query.empty() ||
-                                  ImGui::CollapsingHeader(name, ImGuiTreeNodeFlags_DefaultOpen);
-                    found |= grouped && query.empty();
-                }
-                if (!showSection ||
-                    (!matchesSection && !contains(option.label, query) && !contains(option.id, query) &&
-                     (!option.unique || !contains(option.unique->name[!ru], query))))
+                if (!contains(option.label, query) && !contains(option.id, query) &&
+                    !contains(option.alternate, query))
                     continue;
                 found = true;
                 ImGui::PushID(option.id.c_str());
-                const ImVec2 pos = ImGui::GetCursorScreenPos();
-                const bool hasIcon = !option.icon.empty();
-                const float rowHeight = option.unique ? ImGui::GetFrameHeight()
-                                                      : ImGui::GetTextLineHeight() + style.FramePadding.y;
-                const float iconSize = option.unique ? rowHeight : ImGui::GetTextLineHeight();
-                const float iconWidth = hasIcon ? iconSize + style.ItemInnerSpacing.x : 0.f;
-                const float right = pos.x + ImGui::GetContentRegionAvail().x;
-                bool selected = ImGui::Selectable("##option", key == option.id, 0, {0, rowHeight});
-                if (hasIcon && ImGui::IsItemVisible())
-                    drawModIcon(option.icon, {pos.x, pos.y + (rowHeight - iconSize) * .5f}, iconSize,
-                                option.unique ? option.unique->sprite : option.sprite);
+                const float iconSize = ImGui::GetTextLineHeight() * (option.unique ? 1.9f : 1.35f);
+                const auto pos = ImGui::GetCursorScreenPos();
+                const bool decorated = option.sprite >= 0 && ctx()->D3DDevice;
+                const bool selected = ImGui::Selectable("##pick", key == option.id, 0,
+                    {0.f, decorated ? iconSize : ImGui::GetTextLineHeight()});
+                auto* draw = ImGui::GetWindowDrawList();
+                const float pad = decorated ? iconSize + ImGui::GetStyle().ItemInnerSpacing.x : 0.f;
+                if (decorated)
+                    drawIcon(option.sprite, pos, iconSize);
+                const auto bottom = ImGui::GetItemRectMax();
+                const float dy = decorated ? (iconSize - ImGui::GetTextLineHeight()) * .5f : 0.f;
+                ImGui::RenderTextEllipsis(draw, {pos.x + pad, pos.y + dy}, bottom, bottom.x,
+                                          option.label.c_str(), nullptr, nullptr);
                 if (selected) {
                     key = option.id;
                     edited = true;
                     ImGui::CloseCurrentPopup();
                 }
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-                    if (option.unique)
-                        drawUniqueTooltip(*option.unique);
-                    else if (iconWidth + ImGui::CalcTextSize(option.label.c_str()).x >
-                             ImGui::GetContentRegionAvail().x)
-                        ImGui::SetTooltip("%s", option.label.c_str());
-                }
-                if (ImGui::IsItemVisible()) {
-                    const ImVec2 labelPos{pos.x + iconWidth,
-                                          pos.y + (rowHeight - ImGui::GetTextLineHeight()) * .5f};
-                    ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), labelPos,
-                                              {right, pos.y + rowHeight}, right, option.label.c_str(),
-                                              nullptr, nullptr);
+                if (option.unique && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+                    drawUniqueDetails(*option.unique);
+                } else if (!option.unique && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && ImGui::BeginTooltip()) {
+                    inlineIcon(option.sprite, 2.5f * ImGui::GetFontSize());
+                    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetFontSize() * 28);
+                    ImGui::TextUnformatted(option.label.c_str());
+                    ImGui::PopTextWrapPos();
+                    ImGui::EndTooltip();
                 }
                 ImGui::PopID();
             }
@@ -485,11 +357,6 @@ bool Highlighter::select(const char* id, const std::string& preview, std::string
         ImGui::EndChild();
         ImGui::EndCombo();
     }
-    if (!previewIcon.empty() && ImGui::BeginComboPreview()) {
-        drawInlineModIcon(previewIcon, previewSprite);
-        ImGui::TextUnformatted(preview.c_str());
-        ImGui::EndComboPreview();
-    }
     return edited;
 }
 
@@ -498,33 +365,293 @@ std::string Highlighter::skillName(const std::string& id) const {
         return tr("Any · no filter", "Любое · без проверки");
     if (id == Rule::anyGrantedSkill)
         return tr("Any granted skill", "Любое даруемое умение");
-    auto skill = catalog.grantedSkills.find(id);
-    return skill == catalog.grantedSkills.end() ? tr("Unavailable skill", "Недоступное умение")
-                                                : skill->second[ru];
+    auto skill = catalog.grantedSkills.find(catalog.canonicalSkill(id));
+    return skill == catalog.grantedSkills.end() ? id : skill->second[ru];
 }
 
-std::vector<Choice> Highlighter::skillChoices(const Rule& rule, const Category& category) const {
-    std::set<std::string> relevant;
-    if (!rule.isUnique()) {
-        if (rule.bases.empty())
-            relevant = category.grantedSkills;
-        else
-            for (const auto& path : rule.bases)
-                if (auto skills = catalog.skillsByBase.find(path); skills != catalog.skillsByBase.end())
-                    relevant.insert(skills->second.begin(), skills->second.end());
-    }
+std::vector<Choice> Highlighter::skillChoices(const Rule& rule) const {
     std::vector<Choice> options;
-    for (const auto& [id, names] : catalog.grantedSkills) {
-        if (catalog.skillAliases.contains(id) || (!relevant.empty() && !relevant.contains(id)))
-            continue;
-        int sprite = catalog.skillSprite(id);
-        options.push_back(
-            {id, names[ru], sprite >= 0 ? skillAtlas : "GearSkillLevel", nullptr, nullptr, sprite});
+    for (const auto& id : catalog.availableSkills(rule)) {
+        const auto& names = catalog.grantedSkills.at(id);
+        options.push_back({id, names[ru], names[!ru], catalog.skillSprite(id)});
     }
-    sortChoices(options, ru);
     options.insert(options.begin(), Choice{Rule::anyGrantedSkill, skillName(Rule::anyGrantedSkill)});
     options.insert(options.begin(), Choice{"", skillName("")});
     return options;
 }
 
+void Highlighter::refreshItemChoices(const Rule& rule, uint64_t area) {
+    itemChoices.clear();
+    ctx()->Inventory.Scan(-1);
+    if (profile().scopes[Shop])
+        ctx()->Inventory.Scan(npcShopId);
+    auto inventories = ctx()->Inventory.GetAll();
+    std::erase_if(inventories, [](const auto& inv) { return inv.InventoryId == npcShopId; });
+    if (profile().scopes[Shop]) {
+        auto shop = readShop(*ctx(), area);
+        if (shop.published())
+            inventories.push_back(std::move(shop.stock));
+    }
+    const auto game = ctx()->Game.GetScreenSize();
+    const auto screen = game.Width > 0 && game.Height > 0 ? ImVec2{game.Width, game.Height}
+                                                         : ImGui::GetIO().DisplaySize;
+    const bool stashOpen = profile().scopes[Stash] &&
+        ctx()->Game.EnumerateStashTabs(PluginSDK::StashDomain::Own).IsOpen();
+    for (const auto& inv : inventories) {
+        const char* name = ctx()->Inventory.GetName(inv.InventoryId);
+        auto scope = scopeOf(inv.InventoryId, name ? name : "", stashOpen,
+                             inv.TotalBoxesY >= 4 && inv.TotalBoxesX >= 4);
+        if (scope == Other || !profile().scopes[scope])
+            continue;
+        for (const auto& item : inv.Items) {
+            if (!item.Address || !itemBox(inv, item, screen.x, screen.y))
+                continue;
+            auto path = resolveItemPath(*ctx(), catalog, item, inv.InventoryId == npcShopId);
+            const auto& type = catalog.typeFor(path);
+            if ((!catalog.categoryOfBase.contains(path) && !path.starts_with("Metadata/Items/")) ||
+                (!showAllItems && !itemTypeMatches(rule, type, path)))
+                continue;
+            const auto& bases = catalog.categories.at(type).bases;
+            auto title = item.UniqueName.empty() ? item.BaseTypeName : item.UniqueName;
+            if (title.empty())
+                title = bases.contains(path) ? bases.at(path)[ru] : path.substr(path.find_last_of('/') + 1);
+            title += "  ·  " + std::string(scope == Bag ? tr("Bag", "Инвентарь") :
+                     scope == Stash ? tr("Stash", "Тайник") : tr("Vendor", "Торговец"));
+            title += "  " + std::to_string(item.SlotX + 1) + ", " + std::to_string(item.SlotY + 1);
+            itemChoices.push_back({item, std::move(path), std::move(title)});
+        }
+    }
+}
+
+void Highlighter::drawDiagnosis(Rule& rule) {
+    const auto& type = catalog.typeFor(sourceBase);
+    const auto* skills = skillsRead ? &sourceSkills : nullptr;
+    auto check = [&](const Rule& r, bool danger = false) {
+        return evaluate(r, catalog, type, sourceBase, sourceLevel, sourceItem.rarity < 0 ? nullptr : &sourceItem,
+                        skills, danger);
+    };
+    auto active = [&](const Rule& r) {
+        auto group = profile().findRuleGroup(r.groupId);
+        return !group || group->enabled;
+    };
+    auto result = check(rule);
+    if (type == "Waystones" && rule.category == type && rule.minDangerous && check(rule, true).color)
+        result = check(rule, true);
+    auto describe = [&](Reason reason) {
+        switch (reason) {
+        case Reason::Match: return tr("Rule matches", "Правило подходит");
+        case Reason::Danger: return tr("Dangerous Waystone", "Опасный путевой камень");
+        case Reason::Disabled: return tr("Rule disabled", "Правило выключено");
+        case Reason::Hidden: return tr("Highlight hidden", "Заливка и рамка невидимы");
+        case Reason::Type: return tr("Different item type", "Другой тип предмета");
+        case Reason::Base: return tr("Base excluded", "База не выбрана");
+        case Reason::Level: return tr("Character level outside range or unavailable", "Уровень персонажа вне диапазона или неизвестен");
+        case Reason::Skill: return tr("Skill missing or level too low", "Нет нужного умения или мал его уровень");
+        case Reason::Missing: return tr("Item data unavailable", "Fixer не вернул данные предмета");
+        case Reason::Corruption: return tr("Corruption differs or is unknown", "Осквернение отличается или неизвестно");
+        case Reason::Unique: return tr("Unique name or base differs", "Другое имя или база уникального предмета");
+        case Reason::ItemLevel: return tr("Item level too low", "Низкий уровень предмета");
+        case Reason::Rarity: return tr("Different rarity", "Другая редкость");
+        case Reason::Slots: return tr("Insufficient or unknown free affixes", "Недостаточно свободных аффиксов или их число неизвестно");
+        case Reason::Required: return tr("Too few distinct required modifiers", "Мало разных обязательных модов");
+        case Reason::DangerMissing: return tr("Danger threshold missed", "Порог опасности не достигнут");
+        }
+        return "";
+    };
+    ImGui::SeparatorText(tr("Rule check", "Проверка правила"));
+    if (!active(rule))
+        ImGui::TextUnformatted(tr("Rule group disabled", "Группа выключена"));
+    else {
+        ImGui::TextWrapped("%s", describe(result.reason));
+        if (result.color) {
+            for (int pass = type == "Waystones" ? 0 : 1; pass < 2; ++pass) {
+                bool winner = false;
+                for (size_t i : profile().ruleOrder()) {
+                    const auto& r = profile().rules[i];
+                    if (!active(r) || (!pass && (r.category != type || !r.minDangerous)) || !check(r, !pass).color)
+                        continue;
+                    if (i != static_cast<size_t>(ruleIndex))
+                        ImGui::TextWrapped(tr("Highlighted by %s", "Подсветку задаёт правило «%s»"),
+                                           r.name.empty() ? typeName(r.category).c_str() : r.name.c_str());
+                    winner = true;
+                    break;
+                }
+                if (winner)
+                    break;
+            }
+        }
+    }
+    if (sourceItem.rarity < 0) {
+        ImGui::TextDisabled("%s", tr("No modifier data", "Нет данных о модах"));
+        return;
+    }
+    if (!sourceItem.identified)
+        ImGui::TextDisabled("%s", tr("Unidentified. Only implicits are visible.", "Не опознано. Видны только собственные свойства."));
+    if (!catalog.poolFor(sourceBase))
+        ImGui::TextDisabled("%s", tr("Unknown base. Pool unavailable.", "Новая база. Список модов неизвестен."));
+    if (!itemTypeMatches(rule, type, sourceBase))
+        return;
+    const auto& mods = catalog.modifiersFor(rule, catalog.categories.at(type));
+    const auto* families = rule.category == anyType && !catalog.selectedUnique(rule)
+                               ? &catalog.categories.at(anyType) : nullptr;
+    Rule probe;
+    probe.category = rule.category;
+    probe.minRequired = 1;
+    for (const auto& cond : rule.conditions) {
+        if (!cond.enabled)
+            continue;
+        probe.conditions = {cond};
+        auto& one = probe.conditions.front();
+        one.role = ModRole::Required;
+        auto found = [&] { return matchColor(probe, mods, sourceItem.rolls, families, catalog.poolFor(sourceBase)).has_value(); };
+        if (found())
+            continue;
+        one.useMin = false;
+        const char* cause = tr("Missing", "Нет на предмете");
+        if (found())
+            cause = tr("Below minimum", "Ниже минимума");
+        else {
+            one.tier = 0;
+            if (found())
+                cause = tr("Tier too low or unknown", "Тир слабее или неизвестен");
+            else if (!cond.exact() && !mods.mods.contains(cond.mod) && !(families && families->alternatives.contains(cond.mod)))
+                cause = tr("Unavailable", "Недоступен");
+        }
+        const auto& label = mods.mods.contains(cond.mod) ? mods.mods.at(cond.mod).text[ru] : cond.mod;
+        ImGui::TextWrapped("%s  ·  %s", cause, label.c_str());
+    }
+}
+
+void Highlighter::drawItemSource(Rule& rule, bool open) {
+    if (open) {
+        sourceItem = {};
+        sourceSkills.clear();
+        pickedItem = showAllItems = false;
+        nextItemRead = {};
+        ImGui::OpenPopup("sourceItem");
+    }
+    if (!ImGui::IsPopupOpen("sourceItem"))
+        return;
+    ImGui::SetNextWindowSizeConstraints({0, 0}, {ImGui::GetMainViewport()->WorkSize.x * .8f,
+                                                ImGui::GetMainViewport()->WorkSize.y * .65f});
+    if (!ImGui::BeginPopup("sourceItem"))
+        return;
+    const auto area = ctx()->Game.GetAreaChangeCounter();
+    if (!ctx()->Game.IsInGame() || ctx()->Game.IsHostAutomationActive()) {
+        ImGui::TextUnformatted(tr("Open the inventory in game.", "Откройте инвентарь в игре."));
+    } else if (!pickedItem || area != sourceArea) {
+        pickedItem = false;
+        if (ImGui::Checkbox(tr("Show other types and bases", "Показать другие типы и базы"), &showAllItems))
+            nextItemRead = {};
+        if (ImGui::IsWindowAppearing() || sourceArea != area || Clock::now() >= nextItemRead) {
+            sourceItem = {};
+            sourceArea = area;
+            refreshItemChoices(rule, area);
+            nextItemRead = Clock::now() + std::chrono::milliseconds(300);
+        }
+        for (const auto& choice : itemChoices) {
+            ImGui::PushID(reinterpret_cast<const void*>(choice.item.Address));
+            if (ImGui::Selectable(choice.title.c_str(), false, ImGuiSelectableFlags_NoAutoClosePopups)) {
+                sourceItem = readDetails(*ctx(), choice.item);
+                auto skills = choice.item.IsCurrency ? std::nullopt : readSkills(*ctx(), choice.item.Address);
+                skillsRead = skills.has_value();
+                sourceSkills = skills.value_or(std::vector<ItemSkill>{});
+                auto player = ctx()->Entities.GetPlayer();
+                sourceLevel = player.Components.Player ? ctx()->Components.ReadPlayer(player.Components.Player).Level : 0;
+                pickedItem = true;
+                sourceBase = choice.path;
+                sourceRollOrder.clear();
+                for (size_t i = 0; i < sourceItem.rolls.size(); ++i)
+                    sourceRollOrder.push_back(i);
+                const auto& all = catalog.categories.at(anyType);
+                std::stable_partition(sourceRollOrder.begin(), sourceRollOrder.end(), [&](size_t i) {
+                    const auto& roll = sourceItem.rolls[i];
+                    const auto* def = identifyRoll(catalog, sourceBase, sourceItem, roll);
+                    return !(def && def->desecrated) && !all.isDesecratedKey(exactKey(roll));
+                });
+                sourceTitle = choice.title;
+            }
+            ImGui::PopID();
+        }
+        if (itemChoices.empty())
+            ImGui::TextUnformatted(tr("No visible items of this type.", "Нет видимых предметов этого типа."));
+    } else {
+        if (ImGui::Button(tr("Back", "Назад"))) {
+            sourceItem = {};
+            pickedItem = false;
+            nextItemRead = {};
+            ImGui::EndPopup();
+            return;
+        }
+        ImGui::SameLine();
+        ImGui::TextUnformatted(sourceTitle.c_str());
+        drawDiagnosis(rule);
+        ImGui::SeparatorText(tr("Use in this rule", "Добавить в правило"));
+        const auto& type = catalog.typeFor(sourceBase);
+        ImGui::BeginDisabled(rule.category != anyType && type != rule.category &&
+                             !(rule.category == shieldsType && isShieldSubtype(type)));
+        if (catalog.poolFor(sourceBase) && ImGui::Selectable(tr("Use this base only", "Выбрать только эту базу"))) {
+            rule.bases = {sourceBase};
+            markProfileChanged();
+        }
+        if (!sourceItem.uniqueName.empty() && ImGui::Selectable(sourceItem.uniqueName.c_str())) {
+            rule.rarity = 3;
+            rule.uniqueItem = sourceItem.uniqueName;
+            for (const auto& [slug, item] : catalog.uniques)
+                if (item.matches(sourceBase, sourceItem.uniqueName)) {
+                    rule.uniqueItem = slug;
+                    break;
+                }
+            markProfileChanged();
+        }
+        const auto permitted = catalog.availableSkills(rule);
+        for (const auto& skill : sourceSkills) {
+            if (!permitted.contains(catalog.canonicalSkill(skill.id)))
+                continue;
+            inlineIcon(catalog.skillSprite(skill.id), ImGui::GetTextLineHeight());
+            ImGui::PushID(skill.id.c_str());
+            if (!skill.id.empty() && ImGui::Selectable(skillName(skill.id).c_str())) {
+                rule.grantedSkill = skill.id;
+                rule.minGrantedSkillLevel = 0;
+                markProfileChanged();
+            }
+            ImGui::PopID();
+        }
+        ImGui::SeparatorText(tr("Exact modifiers · raw values", "Точные моды · значения Fixer"));
+        std::set<std::string> listed;
+        for (const auto i : sourceRollOrder) {
+            const auto& roll = sourceItem.rolls[i];
+            const auto key = exactKey(roll);
+            if (key.empty() || !listed.insert(key).second)
+                continue;
+            const bool exists = std::any_of(rule.conditions.begin(), rule.conditions.end(),
+                                            [&](const Condition& c) { return c.mod == key; });
+            char values[64];
+            std::snprintf(values, sizeof(values), "  ·  %.7g / %.7g", roll.values[0], roll.values[1]);
+            auto label = key.substr(6) + values;
+            if (!roll.affix.empty())
+                label = roll.affix + "  ·  " + label;
+            const auto* known = identifyRoll(catalog, sourceBase, sourceItem, roll);
+            if (known) {
+                inlineIcon(known->sprite, ImGui::GetTextLineHeight());
+                label = known->text[ru] + "  ·  " + label;
+            }
+            else {
+                label = tr("Unrecognized  ·  ", "Не распознан  ·  ") + label;
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{1.f, .72f, .34f, 1.f});
+            }
+            ImGui::PushID(key.c_str());
+            bool add = ImGui::Selectable(label.c_str(), exists) && !exists;
+            ImGui::PopID();
+            if (!known)
+                ImGui::PopStyleColor();
+            if (add) {
+                rule.addRequired(key);
+                markProfileChanged();
+            }
+        }
+        ImGui::EndDisabled();
+    }
+    ImGui::EndPopup();
+}
 }

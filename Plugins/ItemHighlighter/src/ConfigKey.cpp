@@ -27,7 +27,6 @@ std::string compactConfiguration(const Settings& settings) {
     static const json ruleGroupDefaults = RuleGroup{};
     static const json ruleDefaults = json::object().get<Rule>();
     static const json conditionDefaults = Condition{};
-    static const json criterionDefaults = Criterion{};
 
     json payload = settings;
     for (auto& profile : payload.at("profiles")) {
@@ -36,8 +35,6 @@ std::string compactConfiguration(const Settings& settings) {
         for (auto& rule : profile.at("rules")) {
             for (auto& condition : rule.at("conditions"))
                 removeDefaults(condition, conditionDefaults);
-            for (auto& criterion : rule.at("criteria"))
-                removeDefaults(criterion, criterionDefaults);
 
             // Legacy rules with conditions default to one required match if the field is absent.
             const bool keepZero = !rule.at("conditions").empty() && rule.at("minRequired") == 0;
@@ -48,7 +45,7 @@ std::string compactConfiguration(const Settings& settings) {
         removeDefaults(profile, profileDefaults);
     }
     removeDefaults(payload, settingsDefaults);
-    payload["version"] = settings.fileVersion();
+    payload["version"] = Settings::currentVersion;
     return payload.dump();
 }
 

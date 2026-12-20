@@ -19,33 +19,38 @@ class Highlighter final : public PluginSDK::Plugin {
     void DrawSettings() override;
 
   private:
+    ID3D11Device* iconDevice = nullptr;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> iconTexture;
+    bool drawIcon(int sprite, ImVec2 pos, float size);
+    void inlineIcon(int sprite, float size);
+    void drawRuleImages(const Rule& rule, float size, int index = -1);
+    void drawUniqueDetails(const Catalog::UniqueItem& item);
     Catalog catalog;
     Settings settings;
     Scanner scanner;
     WellOfSouls wellOfSouls;
-    std::shared_ptr<const Frame> last;
     int ruleIndex = 0;
     int revealRuleGroup = 0;
     bool revealRuleInList = true, resetRuleEditorScroll = true;
     bool ru = false, loaded = false, dirty = false, badConfig = false, failedSave = false;
+    bool backupLegacy = false;
     std::string search, nameInput;
     std::string configKey;
+    struct ItemChoice {
+        PluginSDK::InventoryItem item;
+        std::string path, title;
+    };
+    std::vector<ItemChoice> itemChoices;
+    Clock::time_point nextItemRead{};
+    ItemDetails sourceItem;
+    std::vector<size_t> sourceRollOrder;
+    std::vector<ItemSkill> sourceSkills;
+    std::string sourceBase, sourceTitle;
+    uint64_t sourceArea = 0;
     enum class ConfigNotice { None, Copied, Imported, ExportFailed, InvalidKey, ImportFailed };
     ConfigNotice configNotice = ConfigNotice::None;
     std::vector<Choice> searchOptions;
-    ID3D11Device* iconDevice = nullptr;
-
-    struct IconTexture {
-        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
-        int width = 0, height = 0;
-    };
-
-    std::unordered_map<std::string, IconTexture> iconTextures;
-    void drawModIcon(const std::string& icon, ImVec2 pos, float size, int sprite = -1);
-    void drawRuleIcon(const Rule& rule, ImVec2 pos, float size);
-    void drawInlineModIcon(const std::string& icon, int sprite = -1);
-    void drawUniqueTooltip(const Catalog::UniqueItem& item);
-
+    std::optional<bool> selectedRuleHasSkills;
     struct {
         const Category* category = nullptr;
         bool russian = false;
@@ -55,8 +60,6 @@ class Highlighter final : public PluginSDK::Plugin {
         std::array<std::vector<size_t>, 8> groups;
     } basePicker;
 
-    Criterion groupDraft;
-    int editGroupIndex = -1;
     bool rename = false;
 
     Profile& profile() {
@@ -64,6 +67,7 @@ class Highlighter final : public PluginSDK::Plugin {
     }
 
     void selectRule(int index, bool reveal = false) {
+        selectedRuleHasSkills.reset();
         resetRuleEditorScroll |= ruleIndex != index || reveal;
         revealRuleInList |= reveal;
         if (reveal)
@@ -71,10 +75,12 @@ class Highlighter final : public PluginSDK::Plugin {
         ruleIndex = index;
     }
 
-    void markProfileChanged(bool resetWinners = false) {
+    void markProfileChanged() {
+        selectedRuleHasSkills.reset();
+        if (ruleIndex >= 0 && ruleIndex < static_cast<int>(profile().rules.size()))
+            catalog.normalizeSkill(profile().rules[ruleIndex]);
         dirty = true;
-        scanner.update(profile(), resetWinners);
-        last = {};
+        scanner.update(profile());
     }
 
     void bindImGui() {
@@ -91,12 +97,11 @@ class Highlighter final : public PluginSDK::Plugin {
     std::string baseName(const Category& category, const std::string& path) const;
     std::string baseSummary(const Category& category, const Rule& r) const;
     std::string skillName(const std::string& id) const;
-    std::vector<Choice> skillChoices(const Rule& rule, const Category& category) const;
+    std::vector<Choice> skillChoices(const Rule& rule) const;
     std::vector<Choice> baseChoices(const Category& c, const Rule& r) const;
     void chooseBases(Rule& r, const Category& c);
     bool select(const char* id, const std::string& preview, std::string& key,
-                const std::function<std::vector<Choice>()>& options, const std::string& previewIcon = {},
-                int previewSprite = -1);
+                const std::function<std::vector<Choice>()>& options);
     void drawProfiles();
     void drawRulesTab();
     void drawRuleList(float height);
@@ -104,18 +109,21 @@ class Highlighter final : public PluginSDK::Plugin {
     bool drawRuleGroupRow(RuleGroup& group, size_t count);
     bool drawRuleGroupNamePopup(const char* popup, std::string& name);
     void drawRuleGroupPicker(Rule& rule);
-    void drawRuleColors(Rule& r, float filterWidth, float paletteY, float available);
+    void drawRename(Rule& r, const std::string& label);
     void drawRuleEditor();
+    void drawMods(Rule& r, const Category& c);
+    void drawCompatibility();
+    void drawDiagnosis(Rule& rule);
+    bool showAllItems = false, pickedItem = false, skillsRead = false;
+    int sourceLevel = 0;
+    Clock::time_point nextCompatibilityCheck{};
+    int resourcesState = 0;
+    std::string currentBuild;
     void drawRuleConditions(Rule& r);
     void drawModifierGroup(Rule& r, const Category& category, int side);
-    const char* criterionName(const Category& cat, const std::string& key) const;
-    const char* rankLabel(const Category& cat, const Criterion& key) const;
-    void drawGroupMembers(const Category& cat, const Rule& rule, const Criterion& group);
-    void drawGroupPopup(Rule& r, const Category& cat, const std::vector<Choice>& choices, bool focusName);
-    void drawRankingEditor(Rule& r, const Category& cat);
-    void drawRankingPreview(const Rule& r, const Category& cat);
-    void drawItemPreview();
-    void drawDisplaySettings();
+    void drawStyle(Rule& rule);
+    void refreshItemChoices(const Rule& rule, uint64_t area);
+    void drawItemSource(Rule& rule, bool open);
     void drawMiscSettings();
     void drawConfigTransfer();
 

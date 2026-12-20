@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <array>
@@ -22,6 +23,10 @@ struct Condition {
     int component = 0;
     ModRole role = ModRole::Required;
     bool enabled = true;
+    bool exact() const {
+        return mod.starts_with("fixer/");
+    }
+
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE(Condition, mod, tier, useMin, minimum, component, role,
                                                   enabled)
 
@@ -29,7 +34,10 @@ struct Condition {
         c.mod = j.value("mod", std::string{});
         c.tier = j.value("tier", 0);
         c.useMin = j.value("useMin", false);
-        c.minimum = j.value("minimum", 0.f);
+        const double minimum = j.value("minimum", 0.0);
+        if (!std::isfinite(minimum) || std::abs(minimum) > std::numeric_limits<float>::max())
+            throw std::runtime_error("invalid modifier minimum");
+        c.minimum = static_cast<float>(minimum);
         c.component = j.value("component", 0);
         c.enabled = j.value("enabled", true);
         int role = j.value("role", j.value("additional", false) ? 1 : 0);
@@ -37,20 +45,24 @@ struct Condition {
     }
 };
 
-struct Criterion {
-    std::string mod;
-    bool byTier = false;
-    std::set<std::string> members;
-    std::string name;
+struct HighlightStyle {
+    static constexpr float defaultWidth = 2.4f;
+    bool fill = true, border = true;
+    int fillTransparency = 89, borderTransparency = 2;
+    float borderWidth = defaultWidth;
 
-    bool group() const {
-        return mod.empty();
+    void validate() {
+        fillTransparency = std::clamp(fillTransparency, 0, 100);
+        borderTransparency = std::clamp(borderTransparency, 0, 100);
+        borderWidth = std::isfinite(borderWidth) ? std::clamp(borderWidth, 0.f, 10.f) : defaultWidth;
     }
 
-    bool uses(const std::string& id) const {
-        return group() ? members.contains(id) : mod == id;
+    bool visible() const {
+        return (fill && fillTransparency < 100) || (border && borderWidth > 0 && borderTransparency < 100);
     }
-    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Criterion, mod, byTier, members, name)
+
+    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(HighlightStyle, fill, border, fillTransparency,
+                                                borderTransparency, borderWidth)
 };
 
 struct Rule {
@@ -63,7 +75,7 @@ struct Rule {
     int maxLevel = 100, rarity = -1;
     Corruption corruption = Corruption::Any;
     static constexpr int itemLevelCap = 100;
-    static constexpr int skillLevelCap = 20;
+    static constexpr int skillLevelCap = 40;
     static constexpr char anyGrantedSkill[] = "*";
     int minItemLevel = 0;
     int minGrantedSkillLevel = 0;
@@ -72,20 +84,10 @@ struct Rule {
     int color = 0x5BB1FF;
     int additionalColor = 0xFFB020;
     int minDangerous = 1, dangerColor = 0xFF0000;
-    bool markBest = false;
-    std::vector<Criterion> criteria;
+    HighlightStyle style;
     std::string name;
     std::string uniqueItem;
     int groupId = 0;
-
-    void removeCriterionMod(const std::string& id) {
-        std::erase_if(criteria, [&](Criterion& key) {
-            if (!key.group())
-                return key.mod == id;
-            key.members.erase(id);
-            return key.members.empty();
-        });
-    }
 
     bool isUnique() const {
         return rarity == 3;
@@ -103,23 +105,60 @@ struct Rule {
         minFreeSuffixes = std::clamp(minFreeSuffixes, 0, maxFreePerSide);
     }
 
+    void addRequired(std::string key) {
+        if (conditions.empty() && !minRequired)
+            minRequired = 1;
+        conditions.push_back(Condition{std::move(key)});
+        clampMinima();
+    }
+
+    void adjustRequiredAfterRemoval() {
+        const int remaining = static_cast<int>(std::count_if(conditions.begin(), conditions.end(),
+            [](const Condition& c) { return c.enabled && c.role == ModRole::Required; }));
+        minRequired = std::min(minRequired, remaining);
+    }
+
+    void removeCondition(size_t i) {
+        const bool required = conditions.at(i).enabled && conditions[i].role == ModRole::Required;
+        conditions.erase(conditions.begin() + i);
+        if (required || conditions.empty())
+            adjustRequiredAfterRemoval();
+    }
+
     void normalizeModifiers() {
-        std::set<std::string> keys;
-        // After a catalog migration two old IDs may resolve to the same modifier.
-        // Do not let a disabled copy mask a later enabled condition.
-        std::set<std::string> active;
-        for (const auto& c : conditions)
-            if (c.enabled)
-                active.insert(c.mod);
+        // A migration can merge IDs. Preserve an enabled required condition
+        // even when an additional or disabled copy came first.
+        std::map<std::string, size_t> winner;
         std::array<bool, 3> mergedRoles{};
-        std::erase_if(conditions, [&](const Condition& condition) {
-            if (!condition.enabled && active.contains(condition.mod))
-                return true;
-            const bool duplicate = !keys.insert(condition.mod).second;
-            if (duplicate && condition.enabled)
-                mergedRoles[static_cast<size_t>(condition.role)] = true;
-            return duplicate;
-        });
+        std::vector<bool> discard(conditions.size());
+        for (size_t i = 0; i < conditions.size(); ++i) {
+            auto& c = conditions[i];
+            c.component = std::clamp(c.component, 0, 1);
+            if (c.role == ModRole::Dangerous && category != "Waystones")
+                c.role = ModRole::Required;
+            auto [entry, added] = winner.emplace(c.mod, i);
+            if (added)
+                continue;
+            const auto& previous = conditions[entry->second];
+            size_t loser = i;
+            if (c.enabled && (!previous.enabled ||
+                (previous.role == ModRole::Additional && c.role != ModRole::Additional)))
+                std::swap(entry->second, loser);
+            discard[loser] = true;
+            if (conditions[loser].enabled)
+                mergedRoles[static_cast<size_t>(conditions[loser].role)] = true;
+        }
+        // Keep surviving rows in their original order, including enabled copies.
+        if (winner.size() != conditions.size()) {
+            size_t kept = 0;
+            for (size_t i = 0; i < conditions.size(); ++i)
+                if (!discard[i]) {
+                    if (kept != i)
+                        conditions[kept] = std::move(conditions[i]);
+                    ++kept;
+                }
+            conditions.resize(kept);
+        }
         if (std::any_of(mergedRoles.begin(), mergedRoles.end(), [](bool merged) { return merged; })) {
             std::array<int, 3> enabled{};
             for (const auto& condition : conditions)
@@ -134,26 +173,13 @@ struct Rule {
             limitMerged(ModRole::Additional, minAdditional);
             limitMerged(ModRole::Dangerous, minDangerous);
         }
-        std::set<std::string> seen;
-        std::erase_if(criteria, [&](Criterion& criterion) {
-            if (criterion.group()) {
-                std::erase_if(criterion.members, [&](const std::string& id) { return !keys.contains(id); });
-                return criterion.members.empty();
-            }
-            return !keys.contains(criterion.mod) || !seen.insert(criterion.mod).second;
-        });
         clampMinima();
-        for (auto& condition : conditions) {
-            condition.component = std::clamp(condition.component, 0, 1);
-            if (condition.role == ModRole::Dangerous && category != "Waystones")
-                condition.role = ModRole::Required;
-        }
     }
 
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE(Rule, category, bases, level, minRequired, minAdditional,
                                                   enabled, conditions, maxLevel, rarity, minItemLevel,
                                                   minFreePrefixes, minFreeSuffixes, color, additionalColor,
-                                                  markBest, criteria, minDangerous, dangerColor, name,
+                                                  style, minDangerous, dangerColor, name,
                                                   uniqueItem, grantedSkill, minGrantedSkillLevel, corruption,
                                                   groupId)
 
@@ -193,8 +219,7 @@ struct Rule {
         r.minDangerous = j.value("minDangerous", r.minDangerous);
         r.dangerColor = j.value("dangerColor", r.dangerColor);
         r.additionalColor = j.value("additionalColor", r.additionalColor);
-        r.markBest = j.value("markBest", false);
-        r.criteria = j.value("criteria", r.criteria);
+        r.style = j.value("style", HighlightStyle{});
         rule = std::move(r);
     }
 };
@@ -241,6 +266,42 @@ struct Profile {
                 rule.groupId = 0;
     }
 
+    // Each group keeps its internal order. Ungrouped rules appear last.
+    std::vector<size_t> ruleOrder() const {
+        std::map<int, size_t> groups;
+        for (size_t i = 0; i < ruleGroups.size(); ++i)
+            groups.emplace(ruleGroups[i].id, i);
+        std::vector<std::vector<size_t>> rows(ruleGroups.size() + 1);
+        for (size_t i = 0; i < rules.size(); ++i) {
+            auto slot = groups.find(rules[i].groupId);
+            rows[slot == groups.end() ? ruleGroups.size() : slot->second].push_back(i);
+        }
+        std::vector<size_t> order;
+        order.reserve(rules.size());
+        for (auto& row : rows)
+            order.insert(order.end(), row.begin(), row.end());
+        return order;
+    }
+
+    // 'gap' is a position between rows before removing the source.
+    int moveRule(int source, int gap, int groupId) {
+        const int count = static_cast<int>(rules.size());
+        if (source < 0 || source >= count || gap < 0 || gap > count)
+            return -1;
+        auto* group = findRuleGroup(groupId);
+        if (groupId && !group)
+            return -1;
+        const int target = gap > source ? gap - 1 : gap;
+        if (group)
+            group->collapsed = false;
+        rules[source].groupId = groupId;
+        if (target < source)
+            std::rotate(rules.begin() + target, rules.begin() + source, rules.begin() + source + 1);
+        else if (target > source)
+            std::rotate(rules.begin() + source, rules.begin() + source + 1, rules.begin() + target + 1);
+        return target;
+    }
+
     void duplicateRule(size_t index, const std::string& title) {
         auto copy = rules.at(index);
         copy.name = title;
@@ -259,30 +320,35 @@ struct Profile {
 };
 
 struct Settings {
-    static constexpr int groupedVersion = 3;
-    int version = 2, active = 0, language = 0;
+    static constexpr int currentVersion = 4;
+    int version = currentVersion, active = 0, language = 0;
     std::vector<Profile> profiles;
-    int fillTransparency = 89, borderTransparency = 2;
-    static constexpr float defaultBorderWidth = 2.4f;
-    float borderWidth = defaultBorderWidth;
     bool wellOfSoulsTiers = false;
-    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Settings, version, active, language, profiles,
-                                                fillTransparency, borderTransparency, wellOfSoulsTiers,
-                                                borderWidth)
+    NLOHMANN_DEFINE_TYPE_INTRUSIVE_ONLY_SERIALIZE(Settings, version, active, language, profiles, wellOfSoulsTiers)
 
-    int fileVersion() const {
-        return std::any_of(profiles.begin(), profiles.end(),
-                           [](const Profile& p) { return !p.ruleGroups.empty(); }) ? groupedVersion : 2;
+    friend void from_json(const json& j, Settings& out) {
+        Settings next;
+        next.version = j.value("version", 1);
+        next.active = j.value("active", 0);
+        next.language = j.value("language", 0);
+        next.wellOfSoulsTiers = j.value("wellOfSoulsTiers", false);
+        next.profiles = j.value("profiles", std::vector<Profile>{});
+        if (next.version < currentVersion) {
+            const auto legacyStyle = j.get<HighlightStyle>();
+            for (auto& profile : next.profiles) {
+                for (auto& rule : profile.rules) {
+                    rule.style = legacyStyle;
+                }
+            }
+        }
+        out = std::move(next);
     }
 
     void validate() {
-        if (version < 1 || version > groupedVersion || profiles.empty())
+        if (version < 1 || version > currentVersion || profiles.empty())
             throw std::runtime_error("invalid settings");
         active = std::clamp(active, 0, static_cast<int>(profiles.size()) - 1);
         language = std::clamp(language, 0, 2);
-        fillTransparency = std::clamp(fillTransparency, 0, 100);
-        borderTransparency = std::clamp(borderTransparency, 0, 100);
-        borderWidth = std::isfinite(borderWidth) ? std::clamp(borderWidth, 0.f, 10.f) : defaultBorderWidth;
         for (auto& p : profiles) {
             p.normalizeRuleGroups();
             for (auto& r : p.rules) {
@@ -296,10 +362,11 @@ struct Settings {
                     r.dangerColor = Rule{}.dangerColor;
                 if (r.additionalColor < 0 || r.additionalColor > 0xFFFFFF)
                     r.additionalColor = Rule{}.additionalColor;
+                r.style.validate();
                 r.normalizeModifiers();
             }
         }
-        version = fileVersion();
+        version = currentVersion;
     }
 };
 

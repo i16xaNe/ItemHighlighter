@@ -1,71 +1,63 @@
-# Item Highlighter
+# Item Highlighter 1.4.9
 
-Current version **1.4.8** · [Release history](https://github.com/i16xaNe/ItemHighlighter/releases)
-
-Item Highlighter draws a coloured border around matching items in your inventory, the open stash tab and the active **Buy or Sell** tab at an NPC vendor. You can scan a whole tab without hovering over each item. The plugin supports English and Russian.
+Item Highlighter draws rules over visible inventory items, the open stash tab, vendors and Ritual rewards. The plugin uses Fixer's inventory and UI services and a bundled offline catalog. Item data always comes from the Fixer SDK. No network access is required.
 
 ## Install
 
-For Path of Exile 2 1.0, use Fixer **398** or newer.
+Close Fixer. Copy `ItemHighlighter.dll` and the matching `catalog.json` into `Fixer\Plugins\ItemHighlighter`. Start Fixer and enable Item Highlighter. For Path of Exile 2 1.0 use Fixer 398 or newer with a compatible Plugin SDK and ImGui version.
 
-1. In Fixer, open **Plugins → Plugin Manager → Add from GitHub**.
-2. Paste `https://github.com/i16xaNe/ItemHighlighter` and click **Add**.
-3. Enable **Item Highlighter**. Plugin Manager also handles updates.
+## Rules
 
-For a manual install, close Fixer and download [ItemHighlighter.zip](https://github.com/i16xaNe/ItemHighlighter/releases/latest/download/ItemHighlighter.zip). Open the `Plugins` folder inside the ZIP and copy `ItemHighlighter` into your `Fixer\Plugins` folder. Restart Fixer and enable the plugin.
+Choose the menu language at the top of the settings panel. Select a profile and the locations to highlight. An empty profile has no active filters.
 
-## Your first rule
+1. Add a rule and choose Boots. Optionally select individual bases, rarity and corruption.
+2. Under **Modifiers**, add the movement speed prefix. The first modifier sets the required count to one. T3 includes T1, T2 and T3. The value threshold also applies when enabled.
+3. Open **Highlight** to choose colours, adjust transparency and set the border width. Fill and border have independent switches. The colour samples use the same renderer as the overlay. An invisible rule lets subsequent rules match.
+4. Click the pencil beside a rule title to rename it. Drag the rule by its name to the line where it should go. Drop onto a group header to place it at the top of that group. The first matching rule in display order sets the highlight. Grouped rules run in the displayed group order, then ungrouped rules. Collapsing a group keeps it active. Click the overlapping squares to duplicate a rule. The trash button asks for confirmation before removing a rule, group or profile. Disabling a group pauses its rules.
 
-A new profile starts empty. To find boots with movement speed, create this rule.
+A rule shows the named unique's artwork, the selected bases or a white item type icon. Space permitting, up to three bases are visible with a count for the rest. Hover for names. Hover over a unique in the picker, on its rule icon or on the selected name to view its requirements, modifiers and any available flavour text. Desecrated modifiers appear last in each list, including search results.
 
-1. Open **Rules → + Add rule** and set **Item type** to **Boots**.
-2. Under **Prefixes**, add the movement speed modifier and set its role to **Required**.
-3. Set **Minimum required** to **1**. Choose **T3** to match T3, T2 and T1, or leave the tier at **Any** to match every tier.
-4. Open **Display** and choose where the profile applies. Matching boots get the rule’s main colour.
+Required modifiers control admission. A zero minimum ignores them. Additional modifiers switch to the second colour after their threshold is reached. Each roll can count once. Dangerous Waystone modifiers take priority over regular rules after the item filters pass. A zero danger threshold disables warnings.
 
-## Rule settings
+The skill picker lists only grants associated with a matching base, rarity or named unique. Selecting multiple bases combines their skills. With unrestricted rarity, possible unique grants are included. Incompatible skill filters and their minimum levels are cleared when loading or editing a rule. The game must expose a granted gem through Fixer for a match. Some weapon abilities documented by implicit display stats may not return a gem. The catalog contains 637 skill IDs for lookup, including skills outside the eligible item pools. It currently maps 206 distinct bilingual skill labels to item filters.
 
-Right-click a rule and choose **Duplicate rule**. The copy appears below the original in the same group. It has its own filters, colours and ranking criteria. The first matching rule wins, so adjust overlapping copies before using both.
+The advanced filters cover granted skills, item and character levels and free affixes where supported. The free-slot check needs an identified magic or rare item. Unidentified items expose only their implicit rolls to the matcher.
 
-In **Display**, adjust the border width from 0 to 10 px. The default is 2.4 px. Set it to 0 to hide the border. Fill and border transparency can be adjusted separately.
+## Data coverage
 
-To match any two of three Ritual Tablet suffixes, select **Tablet** and the **Ritual Tablet** base. Add the three suffixes as **Required** and set **Minimum required** to **2**. A rare tablet can have at most two suffixes.
+The build embeds `resources/icons.png` and `resources/uniques.png` in the DLL. The first sheet contains item and skill art from the project's original atlases, supplemented with [PoE2DB](https://poe2db.tw/us/Skill_Gems) images matching [ExileData](https://data.exiledata.dev/index.json) paths. Each slot is 40 pixels square, with 40 columns. Slot references are stored in the matching catalog. League mechanics use the relevant atlas symbols. Desecrated affixes use Abyss. The UI remains usable if Direct3D is unavailable. Some missing Russian strings have local translations.
 
-- **Item filters** — choose an item type, bases, rarity and corruption status. Search for bases, including Runeforged variants, in either English or Russian. For crafting, set the minimum number of free prefixes or suffixes. On supported equipment, you can also filter by item level and character level.
-- **Modifiers** — choose prefixes, suffixes or implicits and set a minimum tier or roll where available. Hover a tier to see the roll range. **Minimum required** controls whether an item qualifies. **Minimum additional** controls when it gets the second colour. A Vaal Orb icon marks corrupted implicits.
-- **Unique items** — select **Unique** rarity and a named item to see its modifiers. On supported jewels you can select the specific passive or skill you want.
-- **Granted skills** — on Fixer **395 or newer**, you can filter an item by the skill it grants. Set a minimum base skill level from 1 to 20, or leave it at 0 to accept any level of that skill.
-- **Waystones** — choose the tiers you want and mark dangerous modifiers. When the configured number of dangerous mods matches, the warning colour takes priority.
-- **Best item** — mark the best visible match for a rule with a star. Choose modifiers or groups to compare by value or tier. If two items tie, the next criterion decides.
+The second sheet uses 25 columns of 64-pixel tiles. It contains 448 original unique images and 66 additional images from [PoE2DB](https://poe2db.tw/us/Unique_item), starting at slot 1320. White category silhouettes follow at slot 1834, in the order of the 32-unit vector paths in `tools/catalog/type-icons.json`. All 514 unique items have bilingual details. 448 also include flavour text. Use the matching format 6 catalog with this build.
 
-Each profile can hold several rules. In **Display**, adjust fill and border transparency separately or switch the menu language. Profiles are saved in `Plugins\ItemHighlighter\config\profiles.json`.
+The offline snapshot combines Fixer tables with the project's existing ExileData and PoE2DB data. It covers 1,955 bases in 40 categories, 2,755 regular and implicit groups, 7,463 tier records and 514 unique items. These numbers describe the packaged snapshot. New game content and some unique variants may be missing.
 
-To share or move your configuration, open **Profiles → Import / export** and select **Copy key**. On the other installation, paste the key and select **Import key**. The key includes every profile and plugin setting. Import saves a dated backup in the plugin's `config` folder before replacing the current configuration.
+Search for a unique in English or Russian, or select **Any** to match any unique. Existing profiles retain previously entered names. The catalog matches known names and aliases against the item's base. The modifier picker offers groups available on at least one selected base. When matching an item, its own pool applies. An unknown base uses its folder or the general category. Explicit conditions copied from Fixer can match outside catalog pools.
 
-On Fixer **396 or newer**, enable **Misc → The Well of Souls → Show modifier tiers** to see the game's advanced-tooltip tier beside each revealed option.
+Right-click the **Modifiers** tab to open a snapshot from the enabled inventory scopes. Enable **Show other types and bases** to investigate exclusions. The report checks the active rule and list order, and distinguishes missing modifiers, tier limits and insufficient values. Reopen the item to refresh its values. Unrecognized rolls are marked. Selecting one stores the source and ID, with a hash or stat fallback where available. Values for these conditions are raw SDK numbers. A new tier with a different ID requires another selection.
 
-## Build from source
+Every 30 seconds while settings are open, the plugin compares four Fixer resource groups against the local manifest. The game window supplied by the SDK locates the active client's Steam manifest using a query-only process handle. Only a nonzero installed build ID is compared with the catalog target. A pending download, standalone client or inaccessible manifest can leave this unknown. A matching build is a version check, not proof of complete coverage. Changes trigger a warning, with no automatic downloads.
 
-1. Install Visual Studio 2022 with **Desktop development with C++**, MSVC v143 and a Windows SDK.
-2. Prepare a `POEFixer` SDK directory containing `plugin_sdk\` and `imgui\`. Use Fixer 396 or newer headers and the matching ImGui sources. See the [Fixer SDK example](https://github.com/POEFixer/ExamplePlugin).
-3. From an x64 Developer PowerShell, run the following command at the repository root.
+## Profiles
+
+Profiles live in `config\profiles.json`. Older global styles are copied into each existing rule. The original file is backed up before the first write. Saved exact conditions from 1.5.0 remain valid. Missing groups are listed under **Unavailable mods**. Replace these using a visible item.
+
+**Misc → Import / export** transfers the full configuration and backs up the current settings before replacement. **Misc → The Well of Souls** enables labels beside revealed choices. T2 is a tier from Fixer. T2* is a fallback from the exact base and modifier in the local catalog. T? means the tier is unknown. A named offering displays Ulaman, Amanamu or Kurgal, plus the Fixer tier when available. The name describes the modifier family and cannot establish whether an Omen was used. Missing or conflicting slots stay blank.
+
+## Build and update
+
+Build from an x64 Developer PowerShell with MSVC v143, a Windows SDK and the matching [Fixer SDK and ImGui sources](https://github.com/POEFixer/ExamplePlugin). See the [Fixer development guide](https://github.com/POEFixer/FixerWiki/wiki/Plugin-Development-Guide).
 
 ```powershell
 .\build.ps1 -Sdk 'C:\SDK\ExamplePlugin\POEFixer'
 ```
 
-The build writes `ItemHighlighter.dll` and `catalog.json` to `build\1.4.8\`. To build in Visual Studio, set `FixerSdk` to your SDK directory or place the SDK at `POEFixer\` in the repository root. Open `ItemHighlighter.sln` and build **Release | x64**. The output is in `build\vs\`.
+The build produces the DLL and catalog in `build\1.4.9`. Visual Studio uses the Release x64 configuration of `ItemHighlighter.sln` and writes to `build\vs`. Set `FixerSdk` or place the SDK in the repository's `POEFixer` folder.
 
-<details>
-<summary>Updating the item catalog</summary>
-
-The catalog uses the item-class modifier tables and translations from Fixer and two RePoE-format files from ExileData, [base_items.min.json](https://data.exiledata.dev/poe2/latest/base_items.min.json) and [mods.min.json](https://data.exiledata.dev/poe2/latest/mods.min.json). Use matching game data for all three inputs. The generator uses Fixer’s English base names when its English text pack is installed and falls back to the export otherwise.
+Use Python 3.10+ to reconcile the bundled snapshot with a read-only Fixer installation. The existing catalog supplies the extended data. Pass `--snapshot PATH` for another reviewed snapshot. If groups, tiers or bases change, review the extension data and its pools before regenerating. Set `--steam-build ID` to update the target after review. The generator does not download new ExileData or PoE2DB exports. Rebuild after updating the catalog.
 
 ```powershell
-python .\tools\catalog\make_catalog.py 'C:\Fixer\Resources' .\Plugins\ItemHighlighter\catalog.json --base-items .\base_items.min.json --mods .\mods.min.json
-python .\tools\catalog\check_catalog.py 'C:\Fixer\Resources' .\Plugins\ItemHighlighter\catalog.json --base-items .\base_items.min.json --mods .\mods.min.json
+python tools/catalog/make_catalog.py 'C:\Fixer\Resources' Plugins/ItemHighlighter/catalog.json
+python tools/catalog/check_catalog.py 'C:\Fixer\Resources' Plugins/ItemHighlighter/catalog.json
 ```
 
-Unique item data and skill artwork come from [PoE2DB](https://poe2db.tw/us/Unique_item). The catalog also retains five older entries for saved rules. Items without dedicated artwork use the base or class icon. Some random or unverified modifiers can only be viewed in the tooltip.
-
-</details>
+To additionally check the ExileData export, pass `--exile DIR` to the checker. The directory must contain `base_items.min.json`, `skill_gems.min.json` and `mods.min.json` from the same version. The bundled snapshot was checked against 1.0.0.5.3.

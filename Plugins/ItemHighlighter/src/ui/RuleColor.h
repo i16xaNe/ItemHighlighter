@@ -1,6 +1,6 @@
 #pragma once
+#include "Profile.h"
 #include "imgui/imgui.h"
-#include "imgui/IconsFontAwesome6.h"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -13,6 +13,17 @@ inline int highlightAlpha(int transparency) {
 
 inline ImU32 rgba(int rgb, int alpha) {
     return IM_COL32((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, alpha);
+}
+
+inline void drawHighlight(ImDrawList& draw, ImVec2 a, ImVec2 b, int color, const HighlightStyle& style) {
+    if (style.fill && style.fillTransparency < 100)
+        draw.AddRectFilled(a, b, rgba(color, highlightAlpha(style.fillTransparency)));
+    const float width = std::min(style.borderWidth, std::min(b.x - a.x, b.y - a.y) * .5f);
+    if (style.border && style.borderTransparency < 100 && width > 0) {
+        const float inset = std::max(0.f, (width - HighlightStyle::defaultWidth) * .5f);
+        draw.AddRect({a.x + inset, a.y + inset}, {b.x - inset, b.y - inset},
+                     rgba(color, highlightAlpha(style.borderTransparency)), 2.f, width);
+    }
 }
 
 inline ImVec4 rgbVector(int rgb) {
@@ -132,12 +143,12 @@ inline bool ruleColorPicker(int& color, bool ru) {
     }
     ImGui::ColorButton("##current", rgbVector(color), swatchFlags, {2 * size, 2 * size});
     ImGui::SameLine();
-    if (ImGui::Button(ICON_FA_ARROW_ROTATE_LEFT))
+    if (ImGui::Button(ru ? "Вернуть" : "Reset"))
         color = storage->GetInt(initial, original);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", ru ? "Вернуть исходный цвет" : "Restore original colour");
     ImGui::SameLine();
-    ImGui::Button(ICON_FA_EYE_DROPPER);
+    ImGui::Button(ru ? "Пипетка" : "Pick");
     const bool sampling = ImGui::IsItemActive();
     const bool picked = ImGui::IsItemDeactivated() && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
                         !ImGui::IsItemHovered();

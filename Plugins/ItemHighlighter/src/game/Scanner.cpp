@@ -5,31 +5,16 @@ namespace {
 constexpr int maxReadsPerScan = 24;
 constexpr auto cacheLifetime = std::chrono::seconds(2);
 
-void markWinners(std::vector<Highlight>& boxes, std::vector<uintptr_t>& previous, size_t ruleCount) {
-    previous.resize(ruleCount);
-    std::vector<Highlight*> winners(ruleCount, nullptr);
-    for (auto& box : boxes) {
-        box.best = false;
-        if (box.rank.empty())
-            continue;
-        auto& winner = winners[box.rule];
-        auto tieOrder = [&](const Highlight& h) {
-            return std::tuple(h.address != previous[h.rule], h.address, h.rect.y, h.rect.x);
-        };
-        if (!winner || box.rank > winner->rank ||
-            (box.rank == winner->rank && tieOrder(box) < tieOrder(*winner)))
-            winner = &box;
-    }
-    for (size_t i = 0; i < ruleCount; ++i) {
-        previous[i] = winners[i] ? winners[i]->address : 0;
-        if (winners[i])
-            winners[i]->best = true;
-    }
-}
-
 }
 
 Scanner::ScanProfile::ScanProfile(const Profile& source) : profile(source) {
+    if (!profile.ruleGroups.empty()) {
+        std::vector<Rule> ordered;
+        ordered.reserve(profile.rules.size());
+        for (size_t i : profile.ruleOrder())
+            ordered.push_back(std::move(profile.rules[i]));
+        profile.rules = std::move(ordered);
+    }
     auto& common = rulesByCategory[anyType];
     std::set<int> disabledGroups;
     for (const auto& group : profile.ruleGroups)
@@ -37,7 +22,7 @@ Scanner::ScanProfile::ScanProfile(const Profile& source) : profile(source) {
             disabledGroups.insert(group.id);
     for (size_t i = 0; i < profile.rules.size(); ++i) {
         const auto& rule = profile.rules[i];
-        if (!rule.enabled || disabledGroups.contains(rule.groupId))
+        if (!rule.enabled || !rule.style.visible() || disabledGroups.contains(rule.groupId))
             continue;
         rulesByCategory[rule.category].push_back(i);
         if (rule.category == shieldsType)
@@ -92,15 +77,12 @@ void Scanner::stop() {
     if (worker.joinable())
         worker.join();
     clearCache();
-    previousWinners.clear();
     frame = {};
 }
 
-void Scanner::update(const Profile& p, bool resetWinners) {
+void Scanner::update(const Profile& p) {
     auto next = std::make_shared<const ScanProfile>(p);
     std::lock_guard lock(mutex);
-    if (resetWinners)
-        ++selectionEpoch;
     profile = std::move(next);
     ++version;
     frame = {};
@@ -127,10 +109,11 @@ void Scanner::clearCache() {
     skillCache.clear();
 }
 
-const ItemDetails* Scanner::cachedDetails(const Visible& visible, Clock::time_point now, int& reads) {
+const ItemDetails* Scanner::cachedDetails(const Visible& visible, uint64_t stamp, Clock::time_point now, int& reads) {
     const auto& item = *visible.item;
     const auto found = cache.find(item.Address);
     const bool sameItem = found != cache.end() && found->second.path == visible.path &&
+                          found->second.uniqueName == item.UniqueName && found->second.stamp == stamp &&
                           found->second.inventory == visible.inventory &&
                           found->second.rarity == item.Rarity && found->second.itemLevel == item.ItemLevel &&
                           found->second.craftedModCount == item.CraftedModCount &&
@@ -139,12 +122,13 @@ const ItemDetails* Scanner::cachedDetails(const Visible& visible, Clock::time_po
                           found->second.revision == visible.revision;
     if (sameItem && found->second.details.rarity >= 0 && now - found->second.readAt < cacheLifetime)
         return &found->second.details;
-    if (reads >= maxReadsPerScan)
-        return sameItem ? &found->second.details : nullptr;
-    Cached current{visible.path, item.IsIdentified, item.IsCorrupted, visible.revision, visible.inventory,
+    if (!visible.npc && reads >= maxReadsPerScan)
+        return sameItem && found->second.details.rarity >= 0 ? &found->second.details : nullptr;
+    Cached current{visible.path, item.UniqueName, stamp, item.IsIdentified, item.IsCorrupted, visible.revision, visible.inventory,
                    item.Rarity, item.ItemLevel, item.CraftedModCount, readDetails(*ctx, item), now};
     auto entry = cache.insert_or_assign(item.Address, std::move(current)).first;
-    ++reads;
+    if (!visible.npc)
+        ++reads;
     return &entry->second.details;
 }
 
@@ -155,6 +139,8 @@ const std::vector<ItemSkill>* Scanner::cachedSkills(const Visible& visible, uint
     if (hit != skillCache.end()) {
         const auto& entry = hit->second;
         if (entry.path == visible.path && entry.inventory == visible.inventory &&
+            entry.uniqueName == item.UniqueName && entry.rarity == item.Rarity &&
+            entry.itemLevel == item.ItemLevel && entry.craftedModCount == item.CraftedModCount &&
             entry.revision == visible.revision && entry.stamp == stamp &&
             entry.identified == item.IsIdentified && entry.corrupted == item.IsCorrupted &&
             (stamp || now - entry.readAt < cacheLifetime))
@@ -169,49 +155,28 @@ const std::vector<ItemSkill>* Scanner::cachedSkills(const Visible& visible, uint
     if (!skills)
         return nullptr;
     auto [entry, _] = skillCache.insert_or_assign(
-        item.Address, CachedSkills{visible.path, visible.inventory, visible.revision, stamp,
+        item.Address, CachedSkills{visible.path, item.UniqueName, item.Rarity, item.ItemLevel,
+                                   item.CraftedModCount, visible.inventory, visible.revision, stamp,
                                    item.IsIdentified, item.IsCorrupted, now, std::move(*skills)});
     return &entry->second.skills;
 }
 
 void Scanner::collectVisibleItems(const PluginSDK::Inventory& inv, Scope scope, bool npc, float w, float h,
                                   bool includeUnknown, std::vector<Visible>& visible) const {
-    const auto all = catalog->categories.find(anyType);
     for (const auto& it : inv.Items) {
         auto b = itemBox(inv, it, w, h);
         if (!b || !it.Address)
             continue;
-        std::string path = it.Path;
-        auto found = catalog->categoryOfBase.find(path);
-        if (found == catalog->categoryOfBase.end() && (npc || !it.IsCurrency) &&
-            !path.starts_with("Metadata/Items/")) {
-            auto entityPath = ctx->Inventory.ReadItemPath(it.Address);
-            if (!entityPath.empty()) {
-                path = std::move(entityPath);
-                found = catalog->categoryOfBase.find(path);
-            }
-        }
-        if (found == catalog->categoryOfBase.end()) {
-            auto byName = catalog->pathByDisplayName.find(it.BaseTypeName);
-            if (byName != catalog->pathByDisplayName.end())
-                found = catalog->categoryOfBase.find(byName->second);
-        }
-        if (found != catalog->categoryOfBase.end())
-            visible.push_back({&it, &catalog->categories.at(found->second), &found->second, found->first, *b,
+        auto path = resolveItemPath(*ctx, *catalog, it, npc);
+        const auto& type = catalog->typeFor(path);
+        if (catalog->categoryOfBase.contains(path) ||
+            (path.starts_with("Metadata/Items/") && (type != anyType || includeUnknown)))
+            visible.push_back({&it, &type, std::move(path), *b,
                                inv.InventoryId, inv.ServerRequestCounter, npc, scope});
-        else if (path.starts_with("Metadata/Items/")) {
-            const auto folder = catalog->categoryByFolder.find(path.substr(0, path.find_last_of('/')));
-            const auto type = folder != catalog->categoryByFolder.end() && !folder->second.empty()
-                                  ? catalog->categories.find(folder->second)
-                                  : all;
-            if (type != all || includeUnknown)
-                visible.push_back({&it, &type->second, &type->first, std::move(path), *b, inv.InventoryId,
-                                   inv.ServerRequestCounter, npc, scope});
-        }
     }
 }
 
-Frame Scanner::scan(const ScanProfile& plan, uint64_t selection, float w, float h) {
+Frame Scanner::scan(const ScanProfile& plan, float w, float h) {
     const auto& p = plan.profile;
     Frame out;
     if (!ctx->Game.IsInGame() || !ctx->Game.IsForeground() || ctx->Game.IsHostAutomationActive()) {
@@ -219,10 +184,6 @@ Frame Scanner::scan(const ScanProfile& plan, uint64_t selection, float w, float 
         return out;
     }
     out.area = ctx->Game.GetAreaChangeCounter();
-    if (out.area != lastArea || lastSelectionEpoch != selection) {
-        previousWinners.clear();
-        lastSelectionEpoch = selection;
-    }
     if (out.area != lastArea) {
         clearCache();
         lastArea = out.area;
@@ -236,7 +197,6 @@ Frame Scanner::scan(const ScanProfile& plan, uint64_t selection, float w, float 
     auto inventories = ctx->Inventory.GetAll();
     bool stash = p.scopes[Stash] && ctx->Game.EnumerateStashTabs(PluginSDK::StashDomain::Own).IsOpen();
     std::vector<Visible> visible;
-    const auto all = catalog->categories.find(anyType);
     for (auto& inv : inventories) {
         if (inv.InventoryId == npcShopId || inv.Items.empty())
             continue;
@@ -278,7 +238,7 @@ Frame Scanner::scan(const ScanProfile& plan, uint64_t selection, float w, float 
             const auto& r = p.rules[ri];
             if (!candidate(r, *v.key, v.path, level))
                 continue;
-            const bool needsSkills = !checkDanger && !r.grantedSkill.empty();
+            const bool needsSkills = !r.grantedSkill.empty();
             if (needsSkills) {
                 if (!skillsSupported || item.IsCurrency)
                     continue;
@@ -295,67 +255,38 @@ Frame Scanner::scan(const ScanProfile& plan, uint64_t selection, float w, float 
                             cursor = start + step + 1;
                     }
                 }
-                if (!skills || !matchesSkill(r, *catalog, *skills))
+                // A deferred or failed read is not a negative match. Do not
+                // paint this item with a less specific rule while waiting.
+                if (!skills)
+                    break;
+                if (!matchesSkill(r, *catalog, *skills))
                     continue;
             }
-            const int minItemLevel = r.usesLevelFilters() ? r.minItemLevel : 0;
-            const bool needsDetails =
-                checkDanger || minItemLevel > 0 || r.rarity >= 0 || r.corruption != Corruption::Any ||
-                (!r.isUnique() && (r.minFreePrefixes || r.minFreeSuffixes)) ||
-                (!r.conditions.empty() &&
-                 (r.minRequired || r.minAdditional || (r.markBest && !r.criteria.empty())));
+            const bool needsDetails = needsItemDetails(r, checkDanger);
             if (needsDetails) {
                 if (!checkedDetails) {
                     checkedDetails = true;
-                    if (v.npc) {
+                    if (v.npc && !shop.stamp) {
                         vendorDetails = readDetails(*ctx, item);
                         details = &*vendorDetails;
                     } else {
                         const int previousReads = reads;
-                        details = cachedDetails(v, now, reads);
+                        details = cachedDetails(v, v.npc ? shop.stamp : 0, now, reads);
                         if (reads != previousReads)
                             cursor = start + step + 1;
                     }
                 }
-                if (!details) {
-                    if (checkDanger)
-                        break;
-                    continue;
-                }
+                if (!details || (checkDanger && details->rarity < 0))
+                    break;
             }
-            if (!matchesCorruption(r.corruption, details ? details->corrupted : std::nullopt))
-                continue;
-            auto unique = catalog->selectedUnique(r);
-            if (!r.uniqueItem.empty() && (!unique || !details || details->rarity != 3 ||
-                                          !unique->matches(v.path, details->uniqueName)))
-                continue;
-            const auto& mods = unique ? unique->modifiers : *v.cat;
-            if (needsDetails && !checkDanger) {
-                if (minItemLevel > 0 && details->itemLevel < minItemLevel)
-                    continue;
-                if (r.rarity >= 0 && r.rarity != details->rarity)
-                    continue;
-                if (!fitsFreeSlots(r, *v.key, *v.cat, details->rarity, details->identified, details->rolls))
-                    continue;
-            }
-            static const std::vector<Roll> noRolls;
-            Rank rank;
-            std::optional<int> color;
-            if (checkDanger) {
-                if (matchesDanger(r, mods, details->rolls))
-                    color = r.dangerColor;
-            } else {
-                color = matchColor(r, mods, needsDetails ? details->rolls : noRolls,
-                                   r.markBest && !r.criteria.empty() ? &rank : nullptr,
-                                   !unique && r.category == anyType ? &all->second : &mods);
-            }
+            auto color = evaluateCandidate(r, *catalog, *v.key, v.path, details, checkDanger).color;
             if (!color)
                 continue;
             auto& target = v.npc ? shopMatches : out.boxes;
-            std::string base = rank.empty() ? std::string{} : v.path;
-            target.push_back({v.box, *color, ri, item.Address, v.scope, std::move(rank), std::move(base)});
+            target.push_back({v.box, *color, v.scope, r.style});
             if (v.npc && (needsDetails || needsSkills))
-                matchedDetails.push_back({&item, needsDetails ? std::move(vendorDetails) : std::nullopt,
+                matchedDetails.push_back({&item, needsDetails ? (vendorDetails ? std::move(vendorDetails)
+                                                                             : std::optional{*details}) : std::nullopt,
                                           needsSkills ? std::optional{*skills} : std::nullopt});
             break;
         }
@@ -371,7 +302,6 @@ Frame Scanner::scan(const ScanProfile& plan, uint64_t selection, float w, float 
         return {};
     if (p.scopes[Shop])
         ctx->Inventory.Scan(npcShopId);
-    markWinners(out.boxes, previousWinners, p.rules.size());
     out.at = Clock::now();
     return out;
 }
@@ -382,7 +312,6 @@ void Scanner::run() {
         const auto generation = version;
         if (width > 0 && height > 0 && Clock::now() - heartbeat < std::chrono::seconds(1) && profile->active) {
             auto p = profile;
-            auto selection = selectionEpoch;
             float w = width, h = height;
             lock.unlock();
             Frame next;
@@ -396,7 +325,9 @@ void Scanner::run() {
                         continue;
                     lock.unlock();
                     if (area == ctx->Game.GetAreaChangeCounter())
-                        next = scan(*p, selection, w, h);
+                        next = scan(*p, w, h);
+                } else {
+                    clearCache();
                 }
             } catch (const std::exception&) {
                 clearCache();

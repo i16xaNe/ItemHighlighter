@@ -3,17 +3,12 @@
 
 namespace items {
 
-struct ModifierSection;
-
 struct Choice {
-    std::string id, label;
-    std::string icon;
-    const Catalog::UniqueItem* unique = nullptr;
-    const ModifierSection* section = nullptr;
+    std::string id, label, alternate;
     int sprite = -1;
+    bool desecrated = false;
+    const Catalog::UniqueItem* unique = nullptr;
 };
-
-const ModifierSection* modifierSection(const ModType& mod);
 
 void sortChoices(std::vector<Choice>& options, bool russian);
 const std::string& previewBase(const Rule& rule);
